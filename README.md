@@ -347,7 +347,7 @@ teammates N ──── N skills（通过 teammate_skills，擅长心法）
 | 阶段 | 分支 | PR | 主要内容 |
 |---|---|---|---|
 | 第一阶段 | `feature/stage-1-schedule` | → `main` [#1](https://github.com/chenshijiao26/j3-scheduler/pull/1) | 项目骨架、数据模型与云数据库、日程页最小可用版本、新建场次、群友身份与同步 |
-| 第二阶段 | `feature/stage-2-roster-skills` | → `main`（PR 创建后回填） | 队友名册（增删改）、心法图鉴（新增 / 编辑）、队友档案弹窗与安排复制、数据访问层扩展 |
+| 第二阶段 | `feature/stage-2-roster-skills` | → `main` [#2](https://github.com/chenshijiao26/j3-scheduler/pull/2) | 队友名册（增删改）、心法图鉴（新增 / 编辑）、队友档案弹窗与安排复制、数据访问层扩展 |
 | 第三阶段 | `feature/stage-3-collaboration`（计划） | → `main` | 创建人权限、编辑 / 删除 / 复制 / 取消、空位报名、锁定排班 |
 
 提交信息采用 Conventional Commits 规范，各阶段实际提交如下：
@@ -363,6 +363,7 @@ feat: 实现第一阶段日程页、群友身份与新建场次
 feat: 补充队友与心法的数据访问层
 feat: 实现队友名册、心法图鉴与队友档案
 docs: 更新第二阶段 README 说明
+docs: 在 README 中补充第二阶段 PR 链接
 ```
 
 ---
