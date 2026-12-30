@@ -1,0 +1,63 @@
+import type { ArenaSession, SessionSeat, Skill, Teammate } from '../types/models'
+
+/** 席位解析结果：把 teammate_id / skill_id 换成完整的队友与心法对象，方便卡片直接渲染 */
+export interface ResolvedSeat {
+  seatIndex: number
+  teammate: Teammate | null
+  skill: Skill | null
+  /** 创建人已锁定排班（第三阶段使用） */
+  isLocked: boolean
+  /** 报名者昵称（第三阶段使用） */
+  signedUpBy: string | null
+}
+
+/** 场次展示模型：原始场次 + 解析后的三个席位 + 就位人数 */
+export interface ResolvedSession extends Omit<ArenaSession, 'seats'> {
+  seats: ResolvedSeat[]
+  /** 已就位人数：队友与心法都已确定的席位数（0~3） */
+  readyCount: number
+}
+
+/** 一个席位是否「已就位」：队友和心法都已安排 */
+export function isSeatReady(seat: ResolvedSeat | undefined): boolean {
+  return Boolean(seat?.teammate && seat?.skill)
+}
+
+/** 把席位原始行解析成 ResolvedSeat（固定补齐 3 个席位，缺的按空席位处理） */
+function resolveSeat(seat: SessionSeat | undefined, seatIndex: number, teammateMap: Map<number, Teammate>, skillMap: Map<number, Skill>): ResolvedSeat {
+  return {
+    seatIndex,
+    teammate: seat?.teammate_id != null ? teammateMap.get(seat.teammate_id) ?? null : null,
+    skill: seat?.skill_id != null ? skillMap.get(seat.skill_id) ?? null : null,
+    isLocked: seat?.is_locked ?? false,
+    signedUpBy: seat?.signed_up_by ?? null,
+  }
+}
+
+/** 批量解析场次（按日期、开始时间排序） */
+export function resolveSessions(sessions: ArenaSession[], teammates: Teammate[], skills: Skill[]): ResolvedSession[] {
+  const teammateMap = new Map(teammates.map((item) => [item.id, item]))
+  const skillMap = new Map(skills.map((item) => [item.id, item]))
+
+  return sessions
+    .filter((session) => session.status === 'active')
+    .map((session) => {
+      const seats = [1, 2, 3].map((seatIndex) =>
+        resolveSeat(
+          session.seats.find((seat) => seat.seat_index === seatIndex),
+          seatIndex,
+          teammateMap,
+          skillMap,
+        ),
+      )
+      return {
+        ...session,
+        seats,
+        readyCount: seats.filter(isSeatReady).length,
+      }
+    })
+    .sort((a, b) => {
+      if (a.play_date !== b.play_date) return a.play_date < b.play_date ? -1 : 1
+      return a.start_time < b.start_time ? -1 : a.start_time > b.start_time ? 1 : 0
+    })
+}
