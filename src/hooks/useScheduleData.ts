@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { listSessions } from '../services/sessionService'
-import { listTeammates } from '../services/teammateService'
+import { listTeammates, listTeammateSkills } from '../services/teammateService'
 import { listSkills } from '../services/skillService'
-import type { ArenaSession, Skill, Teammate } from '../types/models'
+import type { ArenaSession, Skill, Teammate, TeammateSkill } from '../types/models'
 
 export type SyncStatus = 'loading' | 'synced' | 'error'
 
@@ -10,7 +10,8 @@ export type SyncStatus = 'loading' | 'synced' | 'error'
 const POLL_INTERVAL_MS = 10_000
 
 /**
- * 日程页需要的全部云端数据：场次 + 队友 + 心法。
+ * 页面需要的全部云端数据：场次 + 队友 + 心法 + 队友擅长心法关联。
+ *（日程页、队友名册页、心法图鉴页共用这一份数据，任何页面写入后 reload() 即可全站一致）
  *
  * 同步方式（云 SDK 没有提供实时订阅，采用简单可靠的「轮询 + 聚焦刷新」）：
  *  - 首次进入：加载并显示 loading；
@@ -21,6 +22,7 @@ const POLL_INTERVAL_MS = 10_000
 export function useScheduleData() {
   const [sessions, setSessions] = useState<ArenaSession[]>([])
   const [teammates, setTeammates] = useState<Teammate[]>([])
+  const [teammateSkills, setTeammateSkills] = useState<TeammateSkill[]>([])
   const [skills, setSkills] = useState<Skill[]>([])
   const [status, setStatus] = useState<SyncStatus>('loading')
   const [errorMessage, setErrorMessage] = useState('')
@@ -31,14 +33,16 @@ export function useScheduleData() {
     if (showLoading) setStatus('loading')
 
     try {
-      // 三张表并行读取；全部成功才一起更新，避免页面出现半新半旧的数据
-      const [nextSessions, nextTeammates, nextSkills] = await Promise.all([
+      // 四张表并行读取；全部成功才一起更新，避免页面出现半新半旧的数据
+      const [nextSessions, nextTeammates, nextTeammateSkills, nextSkills] = await Promise.all([
         listSessions(),
         listTeammates(),
+        listTeammateSkills(),
         listSkills(),
       ])
       setSessions(nextSessions)
       setTeammates(nextTeammates)
+      setTeammateSkills(nextTeammateSkills)
       setSkills(nextSkills)
       setStatus('synced')
       setErrorMessage('')
@@ -79,6 +83,7 @@ export function useScheduleData() {
   return {
     sessions,
     teammates,
+    teammateSkills,
     skills,
     status,
     errorMessage,
