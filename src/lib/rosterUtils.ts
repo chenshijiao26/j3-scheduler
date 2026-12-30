@@ -53,6 +53,8 @@ export function buildTeammateProfile(teammate: Teammate, sessions: ResolvedSessi
   let seatCount = 0
 
   for (const session of sessions) {
+    // 已取消的场次不计入队友的参与场次、已排席位与档案列表
+    if (session.status !== 'active') continue
     const seats = session.seats
       .filter((seat) => seat.teammate?.id === teammate.id)
       .map((seat) => ({ seatIndex: seat.seatIndex, skillName: seat.skill?.name ?? null }))

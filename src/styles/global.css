@@ -1005,7 +1005,8 @@ p {
 .seat-card {
   position: relative;
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   min-height: 66px;
   padding: 9px 12px 10px;
   background: var(--surface-soft);
@@ -2289,6 +2290,196 @@ p {
   color: var(--text-secondary);
 }
 
+/* ------------------------------ 第三阶段：协作与报名 ------------------------------ */
+
+.session-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.status-pill--cancelled {
+  background: #eef1f6;
+  color: #64748b;
+}
+
+.status-pill--locked {
+  background: #fff4e5;
+  color: #b45309;
+}
+
+.session-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* 已取消的场次：淡色虚线卡片 + 划线时间，操作只保留创建人的恢复 / 删除 */
+.session-card.is-cancelled {
+  background: #f8f9fc;
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.session-card.is-cancelled:hover {
+  border-color: var(--border-strong);
+  box-shadow: none;
+}
+
+.session-card.is-cancelled .session-card__range {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.session-card.is-cancelled .seat-card {
+  background: #f8f9fc;
+  border-color: #e6ebf3;
+}
+
+.session-card.is-cancelled .seat-card__icon {
+  filter: grayscale(0.7);
+  opacity: 0.75;
+}
+
+.session-card.is-cancelled .seat-card__ready-dot {
+  display: none;
+}
+
+/* 席位状态标签（左上角）：已锁定 / 我的报名 */
+.seat-card__tag {
+  position: absolute;
+  top: 7px;
+  left: 10px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.seat-card__tag--lock {
+  background: #fff4e5;
+  color: #b45309;
+}
+
+.seat-card__tag--signup {
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+}
+
+/* 可点击报名的空席位 */
+.seat-card__empty--action {
+  appearance: none;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--primary-strong);
+  cursor: pointer;
+  border-radius: 8px;
+  transition: color 0.12s;
+}
+
+.seat-card__empty--action:hover {
+  color: var(--primary);
+}
+
+.seat-card__empty--action:hover .seat-card__plus {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.seat-card__empty--action:hover .seat-card__empty-text {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.seat-card__empty--action:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* 报名者操作行（调整心法 / 取消报名） */
+.seat-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-left: 50px;
+}
+
+.seat-card__actions .btn--sm {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  border-radius: 7px;
+}
+
+.seat-card__locked-hint {
+  margin: 6px 0 0 50px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* 报名 / 调整心法弹窗里的席位摘要 */
+.signup-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--surface-soft);
+  border: 1px solid #e8edf6;
+  border-radius: 12px;
+}
+
+.signup-summary__label {
+  font-size: 11px;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+
+.signup-summary__body {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.signup-summary__body strong {
+  color: var(--text);
+}
+
+/* 心法选项上的「擅长」小标签 */
+.skill-option__fav {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #fff4e5;
+  color: #b45309;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
 /* ------------------------------ 轻提示 ------------------------------ */
 
 .toast {
@@ -2510,6 +2701,20 @@ p {
 
   .modal__footer {
     padding: 12px 16px 16px;
+  }
+
+  /* 第三阶段：窄屏下场次操作按钮换行占满整行 */
+  .session-card__actions {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .seat-card__actions {
+    padding-left: 0;
+  }
+
+  .seat-card__locked-hint {
+    margin-left: 0;
   }
 }
 

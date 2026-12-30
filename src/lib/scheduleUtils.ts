@@ -2,12 +2,14 @@ import type { ArenaSession, SessionSeat, Skill, Teammate } from '../types/models
 
 /** 席位解析结果：把 teammate_id / skill_id 换成完整的队友与心法对象，方便卡片直接渲染 */
 export interface ResolvedSeat {
+  /** session_seats 行的主键（报名者调整 / 取消自己的席位时用来精确更新） */
+  id: number | null
   seatIndex: number
   teammate: Teammate | null
   skill: Skill | null
-  /** 创建人已锁定排班（第三阶段使用） */
+  /** 创建人已锁定排班：报名者不能再自行取消 / 调整 */
   isLocked: boolean
-  /** 报名者昵称（第三阶段使用） */
+  /** 报名者昵称：通过空席位报名入座的群友 */
   signedUpBy: string | null
 }
 
@@ -26,6 +28,7 @@ export function isSeatReady(seat: ResolvedSeat | undefined): boolean {
 /** 把席位原始行解析成 ResolvedSeat（固定补齐 3 个席位，缺的按空席位处理） */
 function resolveSeat(seat: SessionSeat | undefined, seatIndex: number, teammateMap: Map<number, Teammate>, skillMap: Map<number, Skill>): ResolvedSeat {
   return {
+    id: seat?.id ?? null,
     seatIndex,
     teammate: seat?.teammate_id != null ? teammateMap.get(seat.teammate_id) ?? null : null,
     skill: seat?.skill_id != null ? skillMap.get(seat.skill_id) ?? null : null,
@@ -34,13 +37,16 @@ function resolveSeat(seat: SessionSeat | undefined, seatIndex: number, teammateM
   }
 }
 
-/** 批量解析场次（按日期、开始时间排序） */
+/**
+ * 批量解析场次（按日期、开始时间排序）。
+ * 已取消的场次也会保留并解析，页面用淡色「已取消」样式展示，方便创建人恢复或删除；
+ * 统计数字、队友档案与心法出场统计由上层只取 status === 'active' 的场次。
+ */
 export function resolveSessions(sessions: ArenaSession[], teammates: Teammate[], skills: Skill[]): ResolvedSession[] {
   const teammateMap = new Map(teammates.map((item) => [item.id, item]))
   const skillMap = new Map(skills.map((item) => [item.id, item]))
 
   return sessions
-    .filter((session) => session.status === 'active')
     .map((session) => {
       const seats = [1, 2, 3].map((seatIndex) =>
         resolveSeat(

@@ -10,30 +10,53 @@ import {
   startOfWeek,
   toDateKey,
 } from '../lib/dateUtils'
-import type { ResolvedSession } from '../lib/scheduleUtils'
+import type { ResolvedSeat, ResolvedSession } from '../lib/scheduleUtils'
 
 interface SchedulePageProps {
-  /** 已解析好的场次（含席位、就位人数） */
+  /** 已解析好的场次（含席位、就位人数；包含已取消的场次，用于展示已取消记录） */
   sessions: ResolvedSession[]
+  /** 当前群友昵称：决定每张卡片上能看到哪些操作按钮 */
+  currentNickname: string | null
   syncStatus: SyncStatus
   syncError: string
   /** 新建场次成功后，通知日程页跳到对应周并定位到该日期（nonce 用于让同一日期也能重复触发） */
   focusTarget: { dateKey: string; nonce: number } | null
   onNewSession: () => void
   onRetrySync: () => void
+  /* 第三阶段：场次操作（权限校验统一在 App 里做，这里只负责把点击事件转出去） */
+  onCopySession: (session: ResolvedSession) => void
+  onEditSession: (session: ResolvedSession) => void
+  onDeleteSession: (session: ResolvedSession) => void
+  onCancelSession: (session: ResolvedSession) => void
+  onRestoreSession: (session: ResolvedSession) => void
+  onToggleLockSession: (session: ResolvedSession) => void
+  onSignupSeat: (session: ResolvedSession, seat: ResolvedSeat) => void
+  onAdjustSkill: (session: ResolvedSession, seat: ResolvedSeat) => void
+  onCancelSignup: (session: ResolvedSession, seat: ResolvedSeat) => void
 }
 
 /**
- * 群友接打日程页（第一阶段最小可用版本）：
- * 周历条 + 按日期分组的约战卡片 + 新建场次入口。
+ * 群友接打日程页：
+ * 周历条 + 按日期分组的约战卡片 + 新建场次入口；
+ * 场次卡片上支持复制、编辑、删除、取消 / 恢复、锁定排班与空席位报名。
  */
 export function SchedulePage({
   sessions,
+  currentNickname,
   syncStatus,
   syncError,
   focusTarget,
   onNewSession,
   onRetrySync,
+  onCopySession,
+  onEditSession,
+  onDeleteSession,
+  onCancelSession,
+  onRestoreSession,
+  onToggleLockSession,
+  onSignupSeat,
+  onAdjustSkill,
+  onCancelSignup,
 }: SchedulePageProps) {
   const todayKey = toDateKey(new Date())
   const [weekOffset, setWeekOffset] = useState(0)
@@ -115,7 +138,7 @@ export function SchedulePage({
       <div className="schedule-head">
         <div>
           <h2 className="schedule-head__title">日程安排</h2>
-          <p className="schedule-head__desc">点选席位查看安排，数据实时同步给所有群友</p>
+          <p className="schedule-head__desc">点空席位可直接报名，创建人可编辑 / 取消 / 锁定自己的场次，数据实时同步给所有群友</p>
         </div>
         <button type="button" className="btn btn--primary" onClick={onNewSession}>
           <span className="btn__plus" aria-hidden="true">
@@ -175,7 +198,20 @@ export function SchedulePage({
           </header>
           <div className="date-group__list">
             {items.map((session) => (
-              <SessionCard key={session.id} session={session} />
+              <SessionCard
+                key={session.id}
+                session={session}
+                currentNickname={currentNickname}
+                onCopy={onCopySession}
+                onEdit={onEditSession}
+                onDelete={onDeleteSession}
+                onCancel={onCancelSession}
+                onRestore={onRestoreSession}
+                onToggleLock={onToggleLockSession}
+                onSignup={onSignupSeat}
+                onAdjustSkill={onAdjustSkill}
+                onCancelSignup={onCancelSignup}
+              />
             ))}
           </div>
         </section>
