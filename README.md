@@ -3,6 +3,8 @@
 > 三人成队 · 群友实时协作 —— 面向剑三（剑网 3）竞技场固定队 / 群友小队的约战排班 Web App。
 
 - **线上地址**：<https://j3-arena-scheduler.app.workbuddy.host/>
+- **GitHub 仓库**：<https://github.com/chenshijiao26/j3-scheduler>
+- **第一阶段 PR**：[#1 第一阶段：搭建项目骨架、接入云数据库并实现群友接打日程页](https://github.com/chenshijiao26/j3-scheduler/pull/1)
 - **技术栈**：React 19 + TypeScript + Vite + WorkBuddy 云服务（云数据库 PostgreSQL / 云认证）
 - **当前进度**：第一阶段已完成（项目基础结构 + 数据模型 + 日程页最小可用版本）
 
@@ -286,18 +288,19 @@ teammates N ──── N skills（通过 teammate_skills，擅长心法）
 
 ## 八、Git 分支与 PR 对应关系
 
-| 阶段 | 分支 | PR 目标 | 主要内容 |
+| 阶段 | 分支 | PR | 主要内容 |
 |---|---|---|---|
-| 第一阶段 | `feature/stage-1-schedule` | → `main` | 项目骨架、数据模型与云数据库、日程页最小可用版本、新建场次、群友身份与同步 |
+| 第一阶段 | `feature/stage-1-schedule` | → `main` [#1](https://github.com/chenshijiao26/j3-scheduler/pull/1) | 项目骨架、数据模型与云数据库、日程页最小可用版本、新建场次、群友身份与同步 |
 | 第二阶段 | `feature/stage-2-roster-skills`（计划） | → `main` | 队友名册、心法图鉴、队友档案弹窗 |
 | 第三阶段 | `feature/stage-3-collaboration`（计划） | → `main` | 创建人权限、编辑 / 删除 / 复制 / 取消、空位报名、锁定排班 |
 
-提交信息采用 Conventional Commits 规范，例如：
+提交信息采用 Conventional Commits 规范，第一阶段实际提交如下：
 
 ```text
-feat: 搭建项目骨架与云数据库数据模型
-feat: 实现群友接打日程页与周历条
-feat: 实现新建场次与创建人记录
+chore: 初始化仓库与 .gitignore 规则
+chore: 配置 Vite/React 工程与 Node 静态服务
+feat: 接入云数据库并建立数据模型与访问层
+feat: 实现第一阶段日程页、群友身份与新建场次
 ```
 
 ---
