@@ -54,6 +54,38 @@ export interface ArenaSession {
   seats: SessionSeat[]
 }
 
+/** 队友与擅长心法的关联：对应云数据库 teammate_skills 表（多对多） */
+export interface TeammateSkill {
+  teammate_id: number
+  skill_id: number
+}
+
+/** 新增 / 编辑队友时提交的数据 */
+export interface TeammateInput {
+  /** 群友昵称（唯一） */
+  nickname: string
+  /** 关联的游戏角色（选填） */
+  roleName: string
+  /** 头像底色（十六进制） */
+  avatarColor: string
+  /** 擅长心法 id 列表（写入 teammate_skills 表） */
+  skillIds: number[]
+}
+
+/** 新增 / 编辑心法时提交的数据 */
+export interface SkillInput {
+  /** 心法名称（唯一） */
+  name: string
+  /** 图标里的 1~2 个字 */
+  iconText: string
+  /** 图标主色（十六进制） */
+  color: string
+  /** 所属门派（选填） */
+  category: string
+  /** 一句话说明（选填） */
+  description: string
+}
+
 /** 顶部导航标签页 */
 export type TabKey = 'schedule' | 'roster' | 'skills'
 
