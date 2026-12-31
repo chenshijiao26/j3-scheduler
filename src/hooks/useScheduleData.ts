@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { listSessions } from '../services/sessionService'
-import { listTeammates, listTeammateSkills } from '../services/teammateService'
-import { listSkills } from '../services/skillService'
+import { POLL_INTERVAL_MS, apiGet } from '../lib/apiClient'
 import type { ArenaSession, Skill, Teammate, TeammateSkill } from '../types/models'
 
 export type SyncStatus = 'loading' | 'synced' | 'error'
 
-/** 定时轮询间隔：让其他群友的改动在 10 秒内自动出现在页面上 */
-const POLL_INTERVAL_MS = 10_000
+interface BootstrapPayload {
+  sessions: ArenaSession[]
+  teammates: Teammate[]
+  teammateSkills: TeammateSkill[]
+  skills: Skill[]
+}
 
 /**
- * 页面需要的全部云端数据：场次 + 队友 + 心法 + 队友擅长心法关联。
- *（日程页、队友名册页、心法图鉴页共用这一份数据，任何页面写入后 reload() 即可全站一致）
+ * 登录后需要的数据：场次 + 队友 + 心法 + 擅长心法关联。
  *
- * 同步方式（云 SDK 没有提供实时订阅，采用简单可靠的「轮询 + 聚焦刷新」）：
- *  - 首次进入：加载并显示 loading；
- *  - 每 10 秒静默刷新一次；页面不可见时暂停轮询，节省请求；
- *  - 切回标签页 / 窗口重新获得焦点时立即刷新；
- *  - 新建、编辑等写操作成功后，由调用方主动调用 reload() 立即拉取最新数据。
+ * 同步方式（自建后端，一次请求拿全量数据，默认每 30 秒轮询，降低资源消耗）：
+ *  - 未登录时 enabled=false，完全不请求业务数据；
+ *  - 页面不可见时暂停轮询，切回标签页 / 窗口聚焦立即刷新；
+ *  - 写操作成功后由调用方 reload() 主动拉取最新数据。
  */
-export function useScheduleData() {
+export function useScheduleData(enabled: boolean) {
   const [sessions, setSessions] = useState<ArenaSession[]>([])
   const [teammates, setTeammates] = useState<Teammate[]>([])
   const [teammateSkills, setTeammateSkills] = useState<TeammateSkill[]>([])
@@ -30,34 +30,39 @@ export function useScheduleData() {
   const loadedOnceRef = useRef(false)
 
   const loadAll = useCallback(async (showLoading: boolean) => {
+    if (!enabled) return
     if (showLoading) setStatus('loading')
 
     try {
-      // 四张表并行读取；全部成功才一起更新，避免页面出现半新半旧的数据
-      const [nextSessions, nextTeammates, nextTeammateSkills, nextSkills] = await Promise.all([
-        listSessions(),
-        listTeammates(),
-        listTeammateSkills(),
-        listSkills(),
-      ])
-      setSessions(nextSessions)
-      setTeammates(nextTeammates)
-      setTeammateSkills(nextTeammateSkills)
-      setSkills(nextSkills)
+      const payload = await apiGet<BootstrapPayload>('/api/bootstrap')
+      setSessions(payload.sessions)
+      setTeammates(payload.teammates)
+      setTeammateSkills(payload.teammateSkills)
+      setSkills(payload.skills)
       setStatus('synced')
       setErrorMessage('')
       setLastSyncedAt(Date.now())
       loadedOnceRef.current = true
     } catch (error) {
-      // 刷新失败时保留上一次成功的数据，只把同步状态标成异常，页面顶部可点击重试
+      // 刷新失败时保留上一次成功的数据，只把同步状态标成异常
       setStatus('error')
       setErrorMessage(error instanceof Error ? error.message : '同步数据失败，请稍后重试')
     }
-  }, [])
+  }, [enabled])
 
   useEffect(() => {
-    void loadAll(true)
+    if (!enabled) {
+      setSessions([])
+      setTeammates([])
+      setTeammateSkills([])
+      setSkills([])
+      setStatus('loading')
+      setErrorMessage('')
+      loadedOnceRef.current = false
+      return
+    }
 
+    void loadAll(true)
     const timer = window.setInterval(() => {
       if (document.hidden) return
       void loadAll(!loadedOnceRef.current)
@@ -72,13 +77,12 @@ export function useScheduleData() {
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
     window.addEventListener('focus', handleFocus)
-
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('focus', handleFocus)
     }
-  }, [loadAll])
+  }, [enabled, loadAll])
 
   return {
     sessions,
@@ -88,9 +92,7 @@ export function useScheduleData() {
     status,
     errorMessage,
     lastSyncedAt,
-    /** 写操作成功后立即刷新 */
     reload: useCallback(() => loadAll(false), [loadAll]),
-    /** 同步异常时用户点击重试 */
     retry: useCallback(() => loadAll(!loadedOnceRef.current), [loadAll]),
   }
 }

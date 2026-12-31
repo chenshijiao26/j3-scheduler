@@ -86,8 +86,29 @@ export interface SkillInput {
   description: string
 }
 
+/** 账号角色：普通用户 / 管理员 / 超级管理员 */
+export type UserRole = 'user' | 'admin' | 'super_admin'
+
+/** 登录用户（V2 自建账号体系） */
+export interface AuthUser {
+  id: number
+  username: string
+  role: UserRole
+  isActive: boolean
+  mustChangePassword: boolean
+  createdAt: string
+  lastLoginAt: string | null
+}
+
+/** 管理员后台展示的用户行 */
+export interface AdminUser extends AuthUser {
+  updatedAt: string
+  /** 当前有效登录会话数 */
+  activeSessions: number
+}
+
 /** 顶部导航标签页 */
-export type TabKey = 'schedule' | 'roster' | 'skills'
+export type TabKey = 'schedule' | 'roster' | 'skills' | 'admin'
 
 /** 新建场次时，单个席位的选择结果 */
 export interface SeatDraft {
