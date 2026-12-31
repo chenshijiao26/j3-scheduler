@@ -2,11 +2,11 @@ import { useMemo } from 'react'
 import { SkillCard } from '../components/skills/SkillCard'
 import type { SyncStatus } from '../hooks/useScheduleData'
 import type { ResolvedSession } from '../lib/scheduleUtils'
-import type { Skill, TeammateSkill } from '../types/models'
+import type { IdentitySkill, Skill } from '../types/models'
 
 interface SkillCatalogPageProps {
   skills: Skill[]
-  teammateSkills: TeammateSkill[]
+  identitySkills: IdentitySkill[]
   /** 已解析场次：用于统计每个心法在约战中的出场次数 */
   sessions: ResolvedSession[]
   syncStatus: SyncStatus
@@ -20,11 +20,11 @@ interface SkillCatalogPageProps {
  * 心法图鉴页：
  *  - 展示全部心法的图标（颜色 + 1~2 字）、名称、所属门派与说明；
  *  - 支持新增与编辑心法；
- *  - 卡片底部展示「几位队友擅长 / 几次约战出场」，数据分别来自 teammate_skills 与 session_seats。
+ *  - 卡片底部展示「几个身份拥有 / 几次约战出场」，数据分别来自 identity_skills 与 session_seats。
  */
 export function SkillCatalogPage({
   skills,
-  teammateSkills,
+  identitySkills,
   sessions,
   syncStatus,
   syncError,
@@ -32,10 +32,10 @@ export function SkillCatalogPage({
   onEditSkill,
   onRetrySync,
 }: SkillCatalogPageProps) {
-  const { teammateCountBySkill, seatCountBySkill } = useMemo(() => {
-    const teammateCounts = new Map<number, number>()
-    for (const row of teammateSkills) {
-      teammateCounts.set(row.skill_id, (teammateCounts.get(row.skill_id) ?? 0) + 1)
+  const { ownerCountBySkill, seatCountBySkill } = useMemo(() => {
+    const ownerCounts = new Map<number, number>()
+    for (const row of identitySkills) {
+      ownerCounts.set(row.skill_id, (ownerCounts.get(row.skill_id) ?? 0) + 1)
     }
 
     const seatCounts = new Map<number, number>()
@@ -46,8 +46,8 @@ export function SkillCatalogPage({
       }
     }
 
-    return { teammateCountBySkill: teammateCounts, seatCountBySkill: seatCounts }
-  }, [teammateSkills, sessions])
+    return { ownerCountBySkill: ownerCounts, seatCountBySkill: seatCounts }
+  }, [identitySkills, sessions])
 
   const isFirstLoading = syncStatus === 'loading' && skills.length === 0
 
@@ -114,7 +114,7 @@ export function SkillCatalogPage({
             <SkillCard
               key={skill.id}
               skill={skill}
-              teammateCount={teammateCountBySkill.get(skill.id) ?? 0}
+              ownerCount={ownerCountBySkill.get(skill.id) ?? 0}
               seatCount={seatCountBySkill.get(skill.id) ?? 0}
               onEdit={onEditSkill}
             />

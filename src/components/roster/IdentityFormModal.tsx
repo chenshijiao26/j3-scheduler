@@ -1,20 +1,22 @@
 import { useState, type FormEvent } from 'react'
 import { COLOR_PALETTE, isValidHexColor } from '../../lib/colorPalette'
 import { cx, darkenColor, getInitial } from '../../lib/displayUtils'
-import type { Skill, Teammate, TeammateInput } from '../../types/models'
+import type { GameIdentity, IdentityInput, Skill } from '../../types/models'
 import { Modal } from '../common/Modal'
 
-interface TeammateFormModalProps {
+interface IdentityFormModalProps {
   mode: 'create' | 'edit'
-  /** 编辑时传入被编辑的队友 */
-  teammate?: Teammate
-  /** 编辑时该队友当前擅长的若干心法 */
+  /** 编辑时传入被编辑的身份 */
+  identity?: GameIdentity
+  /** 编辑时该身份当前拥有的心法 id */
   initialSkillIds?: number[]
   skills: Skill[]
-  /** 名册里已有的昵称（编辑时不含自己），用于前端重名校验 */
+  /** 同一账号下已有的其他身份昵称（编辑时不含自己），用于前端重名校验 */
   existingNicknames: string[]
+  /** 编辑他人身份时，提示正在为哪个账号编辑（管理员场景） */
+  ownerHint?: string
   onClose: () => void
-  onSubmit: (input: TeammateInput) => Promise<void>
+  onSubmit: (input: IdentityInput) => Promise<void>
 }
 
 const DEFAULT_AVATAR_COLOR = COLOR_PALETTE[0]
@@ -31,23 +33,26 @@ function toSixDigitHex(color: string, fallback = DEFAULT_AVATAR_COLOR): string {
 }
 
 /**
- * 新增 / 编辑队友弹窗。
- * 对应需求：队友名册支持增删改 —— 这里填写昵称、关联角色、头像底色与擅长心法（多选）。
+ * 新增 / 编辑游戏身份弹窗。
+ * 字段：身份昵称 / 角色名（同一账号下唯一）、可选绑定的剑三账号与区服角色、头像底色、
+ * 该身份拥有的心法（多选，至少 1 个；席位只能从这些心法里选）。
  */
-export function TeammateFormModal({
+export function IdentityFormModal({
   mode,
-  teammate,
+  identity,
   initialSkillIds = [],
   skills,
   existingNicknames,
+  ownerHint,
   onClose,
   onSubmit,
-}: TeammateFormModalProps) {
+}: IdentityFormModalProps) {
   const isEdit = mode === 'edit'
 
-  const [nickname, setNickname] = useState(teammate?.nickname ?? '')
-  const [roleName, setRoleName] = useState(teammate?.role_name ?? '')
-  const [avatarColor, setAvatarColor] = useState(teammate?.avatar_color || DEFAULT_AVATAR_COLOR)
+  const [nickname, setNickname] = useState(identity?.nickname ?? '')
+  const [serverName, setServerName] = useState(identity?.server_name ?? '')
+  const [gameAccount, setGameAccount] = useState(identity?.game_account ?? '')
+  const [avatarColor, setAvatarColor] = useState(identity?.avatar_color || DEFAULT_AVATAR_COLOR)
   const [selectedSkillIds, setSelectedSkillIds] = useState<number[]>(initialSkillIds)
   const [errorMessage, setErrorMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -60,7 +65,6 @@ export function TeammateFormModal({
   }
 
   function handleColorInput(value: string) {
-    // 取色器返回合法 6 位色值；自定义色板按钮则直接使用预置色
     if (isValidHexColor(value)) setAvatarColor(value.toUpperCase())
   }
 
@@ -69,15 +73,19 @@ export function TeammateFormModal({
 
     const trimmedNickname = nickname.trim()
     if (!trimmedNickname) {
-      setErrorMessage('请填写队友昵称')
+      setErrorMessage('请填写身份昵称 / 角色名')
       return
     }
     if (existingNicknames.some((name) => name === trimmedNickname)) {
-      setErrorMessage(`名册里已经有「${trimmedNickname}」了，换个昵称或直接编辑那位队友`)
+      setErrorMessage(`当前账号下已有「${trimmedNickname}」这个身份，换个名字或直接编辑它`)
       return
     }
     if (!isValidHexColor(avatarColor)) {
       setErrorMessage('头像底色格式不正确，请从色板里重新选择')
+      return
+    }
+    if (selectedSkillIds.length === 0) {
+      setErrorMessage('请至少选择一个该身份拥有的心法，之后报名/排班时才能绑定心法')
       return
     }
 
@@ -86,23 +94,28 @@ export function TeammateFormModal({
     try {
       await onSubmit({
         nickname: trimmedNickname,
-        roleName,
+        gameAccount,
+        serverName,
         avatarColor: avatarColor.toUpperCase(),
         skillIds: selectedSkillIds,
       })
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : '保存队友失败，请稍后重试')
+      setErrorMessage(error instanceof Error ? error.message : '保存身份失败，请稍后重试')
     } finally {
       setSubmitting(false)
     }
   }
 
-  const previewInitial = getInitial(nickname || teammate?.nickname || '友')
+  const previewInitial = getInitial(nickname || identity?.nickname || '身')
 
   return (
     <Modal
-      title={isEdit ? '编辑队友' : '新增队友'}
-      subtitle={isEdit ? `修改「${teammate?.nickname ?? ''}」的资料与擅长心法` : '保存后会同步到所有群友的队友名册'}
+      title={isEdit ? '编辑游戏身份' : '新增游戏身份'}
+      subtitle={
+        isEdit
+          ? `修改「${identity?.nickname ?? ''}」的绑定信息与心法${ownerHint ? `（所属账号：${ownerHint}）` : ''}`
+          : '同一个账号可以拥有多个游戏身份，创建后可在排班与报名时选择使用'
+      }
       onClose={() => {
         if (!submitting) onClose()
       }}
@@ -112,18 +125,18 @@ export function TeammateFormModal({
           <button type="button" className="btn btn--ghost" onClick={onClose} disabled={submitting}>
             取消
           </button>
-          <button type="submit" form="teammate-form" className="btn btn--primary" disabled={submitting}>
-            {submitting ? '正在保存到云端…' : isEdit ? '保存修改' : '新增队友'}
+          <button type="submit" form="identity-form" className="btn btn--primary" disabled={submitting}>
+            {submitting ? '正在保存…' : isEdit ? '保存修改' : '新增身份'}
           </button>
         </>
       }
     >
-      <form id="teammate-form" className="session-form" onSubmit={handleSubmit} noValidate>
+      <form id="identity-form" className="session-form" onSubmit={handleSubmit} noValidate>
         <div className="form-row">
-          <label className="form-field" htmlFor="teammate-nickname">
-            <span className="form-field__label">群友昵称（必填·不可重名）</span>
+          <label className="form-field" htmlFor="identity-nickname">
+            <span className="form-field__label">身份昵称 / 角色名（必填·同账号不重名）</span>
             <input
-              id="teammate-nickname"
+              id="identity-nickname"
               type="text"
               value={nickname}
               maxLength={20}
@@ -134,18 +147,30 @@ export function TeammateFormModal({
               }}
             />
           </label>
-          <label className="form-field" htmlFor="teammate-role">
-            <span className="form-field__label">关联角色（选填）</span>
+          <label className="form-field" htmlFor="identity-server">
+            <span className="form-field__label">区服 / 角色信息（选填，可不绑定）</span>
             <input
-              id="teammate-role"
+              id="identity-server"
               type="text"
-              value={roleName}
+              value={serverName}
               maxLength={30}
               placeholder="例如：蝶恋花·青衫客"
-              onChange={(event) => setRoleName(event.target.value)}
+              onChange={(event) => setServerName(event.target.value)}
             />
           </label>
         </div>
+
+        <label className="form-field" htmlFor="identity-account">
+          <span className="form-field__label">剑三账号（选填，可不绑定；同一账号不同心法不能同时组队）</span>
+          <input
+            id="identity-account"
+            type="text"
+            value={gameAccount}
+            maxLength={40}
+            placeholder="例如：138****8000 或账号备注"
+            onChange={(event) => setGameAccount(event.target.value)}
+          />
+        </label>
 
         <div className="form-field">
           <span className="form-field__label">头像底色</span>
@@ -187,7 +212,9 @@ export function TeammateFormModal({
         </div>
 
         <div className="form-field">
-          <span className="form-field__label">擅长心法（可多选，已选 {selectedSkillIds.length} 个）</span>
+          <span className="form-field__label">
+            该身份拥有的心法（可多选，至少 1 个；已选 {selectedSkillIds.length} 个）
+          </span>
           <div className="skill-picker">
             {skills.map((skill) => {
               const active = selectedSkillIds.includes(skill.id)
@@ -210,9 +237,12 @@ export function TeammateFormModal({
               )
             })}
             {skills.length === 0 && (
-              <p className="form-hint">心法图鉴里还没有心法，可先到「心法图鉴」新增心法后再来标注。</p>
+              <p className="form-hint">心法图鉴里还没有心法，可先到「心法图鉴」新增心法后再来绑定。</p>
             )}
           </div>
+          <p className="form-hint form-hint--info">
+            排班与报名时，席位只能绑定「该身份 + 它拥有的一个心法」；同一身份在一场约战里只能出现一次。
+          </p>
         </div>
 
         {errorMessage && (

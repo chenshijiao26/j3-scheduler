@@ -1,4 +1,4 @@
-/** 心法：对应云数据库 skills 表（心法图鉴） */
+/** 心法：对应 skills 表（心法图鉴） */
 export interface Skill {
   id: number
   name: string
@@ -11,31 +11,61 @@ export interface Skill {
   description: string | null
 }
 
-/** 队友：对应云数据库 teammates 表（队友名册） */
-export interface Teammate {
+/**
+ * 游戏身份（角色）：对应 game_identities 表。
+ * 一个注册账号可以拥有多个游戏身份，身份只能由本人创建和管理，管理员可治理。
+ */
+export interface GameIdentity {
   id: number
-  /** 群友昵称，同时作为轻量身份标识（唯一） */
+  /** 所属账号 id */
+  user_id: number
+  /** 所属账号用户名（供身份名册 / 档案 / 管理后台展示） */
+  owner_username: string
+  /** 身份昵称 / 角色名（同一账号下唯一） */
   nickname: string
-  /** 关联的游戏角色，例如「蝶恋花·青衫客」 */
-  role_name: string | null
+  /** 可选绑定的剑三账号（允许不绑定） */
+  game_account: string | null
+  /** 可选绑定的区服 / 角色信息（允许不绑定） */
+  server_name: string | null
   /** 头像底色（十六进制） */
   avatar_color: string | null
+  /** 是否已归档：归档后不能再被排班或报名，但历史场次记录保留 */
+  is_archived: boolean
 }
 
-/** 席位：对应云数据库 session_seats 表，每场约战固定三个席位 */
+/** 身份拥有的心法关联：identity_skills 表 */
+export interface IdentitySkill {
+  identity_id: number
+  skill_id: number
+}
+
+/** 新增 / 编辑游戏身份时提交的数据 */
+export interface IdentityInput {
+  nickname: string
+  gameAccount: string
+  serverName: string
+  avatarColor: string
+  /** 该身份拥有的心法 id 列表（至少 1 个） */
+  skillIds: number[]
+}
+
+/** 席位：对应 session_seats 表，绑定「身份 + 该身份下的一个心法」 */
 export interface SessionSeat {
   id: number
   /** 席位序号：1=队员一，2=队员二，3=队员三 */
   seat_index: number
-  teammate_id: number | null
+  /** 席位绑定的游戏身份（不再直接绑定账号） */
+  identity_id: number | null
   skill_id: number | null
-  /** 创建人手动锁定排班后为 true（第三阶段启用） */
+  /** 创建人手动锁定排班后为 true */
   is_locked: boolean
-  /** 通过空位报名入座的群友昵称（第三阶段启用） */
+  /** 通过空位报名入座的账号用户名快照 */
   signed_up_by: string | null
+  /** 报名者账号 id（判断「我的报名」优先用它） */
+  signed_up_by_user_id: number | null
 }
 
-/** 场次：对应云数据库 sessions 表 */
+/** 场次：对应 sessions 表 */
 export interface ArenaSession {
   id: number
   /** 约战日期，格式 YYYY-MM-DD */
@@ -45,31 +75,15 @@ export interface ArenaSession {
   /** 结束时间，格式 HH:MM */
   end_time: string
   note: string | null
-  /** 创建人昵称快照（用于判断编辑 / 删除权限） */
+  /** 创建人身份昵称快照（兼容历史数据） */
   creator_name: string
-  /** 创建人对应的队友 id（不在名册中则为 null） */
-  creator_teammate_id: number | null
+  /** 创建人账号 id（权限判断优先使用） */
+  creator_user_id: number | null
+  /** 创建身份 id */
+  creator_identity_id: number | null
   status: 'active' | 'cancelled'
   created_at: string
   seats: SessionSeat[]
-}
-
-/** 队友与擅长心法的关联：对应云数据库 teammate_skills 表（多对多） */
-export interface TeammateSkill {
-  teammate_id: number
-  skill_id: number
-}
-
-/** 新增 / 编辑队友时提交的数据 */
-export interface TeammateInput {
-  /** 群友昵称（唯一） */
-  nickname: string
-  /** 关联的游戏角色（选填） */
-  roleName: string
-  /** 头像底色（十六进制） */
-  avatarColor: string
-  /** 擅长心法 id 列表（写入 teammate_skills 表） */
-  skillIds: number[]
 }
 
 /** 新增 / 编辑心法时提交的数据 */
@@ -108,20 +122,22 @@ export interface AdminUser extends AuthUser {
 }
 
 /** 顶部导航标签页 */
-export type TabKey = 'schedule' | 'roster' | 'skills' | 'admin'
+export type TabKey = 'schedule' | 'roster' | 'identities' | 'skills' | 'admin'
 
-/** 新建场次时，单个席位的选择结果 */
+/** 新建 / 编辑场次时，单个席位的选择结果：身份 + 该身份下的心法 */
 export interface SeatDraft {
-  teammateId: number | null
+  identityId: number | null
   skillId: number | null
 }
 
-/** 新建场次表单提交的数据 */
+/** 新建 / 编辑 / 复制场次表单提交的数据 */
 export interface NewSessionInput {
   playDate: string
   startTime: string
   endTime: string
   note: string
-  /** 队员一 / 队员二 / 队员三 的队友与心法 */
+  /** 创建身份（必须是当前账号名下的身份） */
+  creatorIdentityId: number | null
+  /** 队员一 / 队员二 / 队员三 的身份与心法 */
   seats: [SeatDraft, SeatDraft, SeatDraft]
 }

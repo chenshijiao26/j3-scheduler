@@ -1,11 +1,13 @@
 /**
- * 数据库迁移与初始化脚本（CLI）：
- *   node server/db/migrate.mjs
+ * 数据库迁移与初始化脚本（CLI）：node server/db/migrate.mjs
  *
- * 幂等执行：
- *  1. 按当前驱动执行 001_initial.*.sql 建表；
- *  2. 若默认超级管理员不存在，则按环境变量创建（首次登录强制改密）；
- *  3. 若业务表为空，则导入 V1 导出的现有排班数据，保证升级不丢数据。
+ * 幂等执行流程：
+ *  1. 建 schema_migrations 记录已执行迁移；老库（已有 users 表但无记录）自动视为 001 已执行；
+ *  2. 按顺序执行未执行的 SQL 迁移（001_initial / 002_identities）；
+ *  3. 若默认超级管理员不存在，则按环境变量创建（首次登录强制改密）；
+ *  4. 若业务表为空，则导入 V1 导出的现有排班数据，保证升级不丢数据；
+ *  5. V1 名册兼容：把 teammates 逐条映射为对应账号（或超级管理员代管）的默认游戏身份，
+ *     并回填场次创建身份、席位身份与报名者账号（已在阶段 2 完成，重复执行为幂等）。
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -16,11 +18,51 @@ import { query, initDatabase, closeDatabase, transaction } from './database.mjs'
 
 const dir = resolve(fileURLToPath(new URL('.', import.meta.url)))
 
-async function applySchema(driver) {
-  const file = driver === 'postgres' ? 'migrations/001_initial.postgres.sql' : 'migrations/001_initial.sqlite.sql'
-  const sql = readFileSync(resolve(dir, file), 'utf8')
+async function ensureMigrationTable() {
+  await query(
+    `CREATE TABLE IF NOT EXISTS schema_migrations (
+       version TEXT PRIMARY KEY,
+       applied_at TEXT NOT NULL
+     )`,
+  )
+}
+
+async function hasTable(tableName) {
+  if (config.dbDriver === 'postgres') {
+    const rows = await query('SELECT to_regclass(?) AS name', [`public.${tableName}`])
+    return Boolean(rows[0]?.name)
+  }
+  const rows = await query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [tableName])
+  return rows.length > 0
+}
+
+async function runSqlFile(relativeFile) {
+  const sql = readFileSync(resolve(dir, relativeFile), 'utf8')
   for (const statement of sql.split(';').map((part) => part.trim()).filter(Boolean)) {
     await query(statement)
+  }
+}
+
+/** 按顺序执行尚未应用的迁移文件 */
+async function applyMigrations(driver) {
+  await ensureMigrationTable()
+  const applied = new Set((await query('SELECT version FROM schema_migrations')).map((row) => row.version))
+
+  // 兼容升级前已手动建表的数据库：已有 users 表但没有迁移记录时，视为 001 已应用
+  if (applied.size === 0 && (await hasTable('users'))) {
+    await query('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', ['001_initial', new Date().toISOString()])
+    applied.add('001_initial')
+  }
+
+  const suffix = driver === 'postgres' ? 'postgres' : 'sqlite'
+  const migrations = [
+    { version: '001_initial', file: `migrations/001_initial.${suffix}.sql` },
+    { version: '002_identities', file: `migrations/002_identities.${suffix}.sql` },
+  ]
+  for (const migration of migrations) {
+    if (applied.has(migration.version)) continue
+    await runSqlFile(migration.file)
+    await query('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)', [migration.version, new Date().toISOString()])
   }
 }
 
@@ -91,19 +133,121 @@ export async function importV1Seed() {
   return true
 }
 
+/**
+ * V1 名册 → V2 游戏身份兼容映射（幂等）：
+ *  - 每位队友生成一个默认身份：若存在同名账号则归属该账号，否则由超级管理员代管；
+ *  - 擅长心法复制到 identity_skills；若历史席位使用了身份未标注的心法，自动补齐绑定避免旧排班失效；
+ *  - 席位回填 identity_id，场次回填 creator_identity_id / creator_user_id；
+ *  - 报名者昵称回填 signed_up_by_user_id。
+ */
+export async function mapLegacyRosterToIdentities() {
+  const teammates = await query('SELECT * FROM teammates ORDER BY id')
+  if (teammates.length === 0) return 0
+
+  const adminRows = await query("SELECT id FROM users WHERE role = 'super_admin' ORDER BY id LIMIT 1")
+  const fallbackRows = adminRows.length ? adminRows : await query('SELECT id FROM users ORDER BY id LIMIT 1')
+  const fallbackOwnerId = fallbackRows[0]?.id
+  if (fallbackOwnerId == null) return 0
+
+  const now = new Date().toISOString()
+  let mapped = 0
+
+  for (const teammate of teammates) {
+    const userRows = await query('SELECT id FROM users WHERE username = ?', [teammate.nickname])
+    const ownerId = Number(userRows[0]?.id ?? fallbackOwnerId)
+
+    let identityRows = await query('SELECT id FROM game_identities WHERE legacy_teammate_id = ?', [teammate.id])
+    let identityId
+    if (identityRows.length > 0) {
+      identityId = Number(identityRows[0].id)
+    } else {
+      // 同一账号下重名身份受 UNIQUE(user_id, nickname) 约束，已存在则直接关联
+      const sameNickname = await query('SELECT id FROM game_identities WHERE user_id = ? AND nickname = ?', [ownerId, teammate.nickname])
+      if (sameNickname.length > 0) {
+        identityId = Number(sameNickname[0].id)
+        await query('UPDATE game_identities SET legacy_teammate_id = ? WHERE id = ?', [teammate.id, identityId])
+      } else {
+        const inserted = await query(
+          `INSERT INTO game_identities (user_id, nickname, game_account, server_name, avatar_color, is_archived, legacy_teammate_id, created_at, updated_at)
+           VALUES (?, ?, NULL, ?, ?, 0, ?, ?, ?) RETURNING id`,
+          [ownerId, teammate.nickname, teammate.role_name, teammate.avatar_color, teammate.id, now, now],
+        )
+        identityId = Number(inserted[0].id)
+        mapped += 1
+      }
+    }
+
+    // 复制擅长心法
+    const teammateSkills = await query('SELECT skill_id FROM teammate_skills WHERE teammate_id = ? ORDER BY skill_id', [teammate.id])
+    for (const row of teammateSkills) {
+      await query('INSERT INTO identity_skills (identity_id, skill_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [identityId, row.skill_id])
+    }
+
+    // 历史席位回填 identity_id；若历史席位的心法不在身份绑定里（V1 数据允许任意心法），补上绑定保证旧排班仍可用
+    await query('UPDATE session_seats SET identity_id = ? WHERE teammate_id = ? AND identity_id IS NULL', [identityId, teammate.id])
+    const legacySeatSkills = await query(
+      'SELECT DISTINCT skill_id FROM session_seats WHERE identity_id = ? AND skill_id IS NOT NULL',
+      [identityId],
+    )
+    for (const row of legacySeatSkills) {
+      await query('INSERT INTO identity_skills (identity_id, skill_id) VALUES (?, ?) ON CONFLICT DO NOTHING', [identityId, row.skill_id])
+    }
+  }
+
+  // 场次创建身份与创建人账号
+  const sessions = await query('SELECT id, creator_name, creator_teammate_id, creator_user_id, creator_identity_id FROM sessions')
+  for (const session of sessions) {
+    let identityId = session.creator_identity_id
+    let userId = session.creator_user_id
+    if (identityId == null && session.creator_teammate_id != null) {
+      const rows = await query('SELECT id, user_id FROM game_identities WHERE legacy_teammate_id = ?', [session.creator_teammate_id])
+      if (rows[0]) {
+        identityId = rows[0].id
+        userId = rows[0].user_id
+      }
+    }
+    if (userId == null) {
+      const rows = await query('SELECT id FROM users WHERE username = ?', [session.creator_name])
+      if (rows[0]) userId = rows[0].id
+    }
+    if (identityId != null || userId != null) {
+      await query('UPDATE sessions SET creator_identity_id = ?, creator_user_id = ? WHERE id = ?', [identityId, userId, session.id])
+    }
+  }
+
+  // 报名者昵称回填账号 id
+  const signerNames = await query(
+    'SELECT DISTINCT signed_up_by FROM session_seats WHERE signed_up_by IS NOT NULL AND signed_up_by_user_id IS NULL',
+  )
+  for (const row of signerNames) {
+    const users = await query('SELECT id FROM users WHERE username = ?', [row.signed_up_by])
+    if (users[0]) {
+      await query('UPDATE session_seats SET signed_up_by_user_id = ? WHERE signed_up_by = ? AND signed_up_by_user_id IS NULL', [
+        users[0].id,
+        row.signed_up_by,
+      ])
+    }
+  }
+
+  return mapped
+}
+
 export async function runMigrations() {
   const driver = await initDatabase()
-  await applySchema(driver)
+  await applyMigrations(driver)
   const createdAdmin = await ensureDefaultAdmin()
   const imported = await importV1Seed()
-  return { driver, createdAdmin, imported }
+  const mappedIdentities = await mapLegacyRosterToIdentities()
+  return { driver, createdAdmin, imported, mappedIdentities }
 }
 
 // 直接以 CLI 方式运行时执行并打印结果
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
   runMigrations()
     .then((result) => {
-      console.log(`[migrate] driver=${result.driver} 默认管理员新建=${result.createdAdmin} V1数据导入=${result.imported}`)
+      console.log(
+        `[migrate] driver=${result.driver} 默认管理员新建=${result.createdAdmin} V1数据导入=${result.imported} 身份映射=${result.mappedIdentities}`,
+      )
     })
     .catch((error) => {
       console.error('[migrate] 失败：', error)

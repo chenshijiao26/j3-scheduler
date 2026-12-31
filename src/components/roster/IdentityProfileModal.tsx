@@ -1,17 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { copyTextToClipboard } from '../../lib/clipboard'
 import { cx, darkenColor, getInitial, getSeatLabel } from '../../lib/displayUtils'
-import { buildTeammateProfile, formatSessionCopyText, formatSessionDateLabel } from '../../lib/rosterUtils'
+import { buildIdentityProfile, formatSessionCopyText, formatSessionDateLabel } from '../../lib/rosterUtils'
 import type { ResolvedSession } from '../../lib/scheduleUtils'
-import type { Skill, Teammate } from '../../types/models'
+import type { GameIdentity, Skill } from '../../types/models'
 import { Modal } from '../common/Modal'
 
-interface TeammateProfileModalProps {
-  teammate: Teammate
-  /** 该队友擅长的全部心法 */
+interface IdentityProfileModalProps {
+  identity: GameIdentity
+  /** 该身份拥有的全部心法 */
   skills: Skill[]
   /** 全部已解析场次（用于统计参与场次、已排席位与约战安排列表） */
   sessions: ResolvedSession[]
+  /** 是否显示「编辑资料」：本人身份或管理员 */
+  canEdit: boolean
   onClose: () => void
   /** 点击「编辑资料」：由上层关闭档案并打开编辑表单 */
   onEdit: () => void
@@ -22,16 +24,22 @@ interface TeammateProfileModalProps {
 const DEFAULT_AVATAR_COLOR = '#2563eb'
 
 /**
- * 队友档案弹窗。
- * 对应需求：点击队友卡片弹出「队友档案」——参与场次、已排席位、擅长心法数量，
- * 以及该队友的全部约战安排列表，每条安排都可以一键复制。
+ * 身份档案弹窗。
+ * 按身份展示：所属账号、绑定角色 / 剑三账号、心法、参与场次、已排席位与全部排班安排（每条可复制）。
  */
-export function TeammateProfileModal({ teammate, skills, sessions, onClose, onEdit, onNotify }: TeammateProfileModalProps) {
+export function IdentityProfileModal({
+  identity,
+  skills,
+  sessions,
+  canEdit,
+  onClose,
+  onEdit,
+  onNotify,
+}: IdentityProfileModalProps) {
   const [copiedSessionId, setCopiedSessionId] = useState<number | null>(null)
   const copiedTimerRef = useRef<number | null>(null)
 
-  // 参与场次 / 已排席位 / 约战安排列表全部由当前场次数据推导，数据刷新后档案自动跟随更新
-  const profile = useMemo(() => buildTeammateProfile(teammate, sessions), [teammate, sessions])
+  const profile = useMemo(() => buildIdentityProfile(identity, sessions), [identity, sessions])
 
   useEffect(() => {
     return () => {
@@ -51,12 +59,13 @@ export function TeammateProfileModal({ teammate, skills, sessions, onClose, onEd
     }
   }
 
-  const avatarColor = teammate.avatar_color || DEFAULT_AVATAR_COLOR
+  const avatarColor = identity.avatar_color || DEFAULT_AVATAR_COLOR
+  const bindingParts = [identity.server_name, identity.game_account ? `账号：${identity.game_account}` : null].filter(Boolean)
 
   return (
     <Modal
-      title="队友档案"
-      subtitle="查看这位队友的约战安排，每条安排都可以一键复制发群"
+      title="身份档案"
+      subtitle="查看这个游戏身份的排班安排，每条安排都可以一键复制发群"
       onClose={onClose}
       width={640}
       footer={
@@ -64,9 +73,11 @@ export function TeammateProfileModal({ teammate, skills, sessions, onClose, onEd
           <button type="button" className="btn btn--ghost" onClick={onClose}>
             关闭
           </button>
-          <button type="button" className="btn btn--soft" onClick={onEdit}>
-            编辑资料
-          </button>
+          {canEdit && (
+            <button type="button" className="btn btn--soft" onClick={onEdit}>
+              编辑资料
+            </button>
+          )}
         </>
       }
     >
@@ -77,11 +88,17 @@ export function TeammateProfileModal({ teammate, skills, sessions, onClose, onEd
             style={{ background: `linear-gradient(140deg, ${avatarColor}, ${darkenColor(avatarColor)})` }}
             aria-hidden="true"
           >
-            {getInitial(teammate.nickname)}
+            {getInitial(identity.nickname)}
           </span>
           <div className="profile__identity">
-            <h3 className="profile__name">{teammate.nickname}</h3>
-            <p className="profile__role">{teammate.role_name || '未填写关联角色'}</p>
+            <h3 className="profile__name">
+              {identity.nickname}
+              {identity.is_archived && <span className="identity-badge identity-badge--archived">已归档</span>}
+            </h3>
+            <p className="profile__role">
+              所属账号：{identity.owner_username} ·{' '}
+              {bindingParts.length > 0 ? bindingParts.join(' · ') : '未绑定区服角色 / 剑三账号'}
+            </p>
           </div>
         </div>
 
@@ -96,12 +113,12 @@ export function TeammateProfileModal({ teammate, skills, sessions, onClose, onEd
           </div>
           <div className="profile-stat">
             <span className="profile-stat__value">{skills.length}</span>
-            <span className="profile-stat__label">擅长心法</span>
+            <span className="profile-stat__label">拥有心法</span>
           </div>
         </div>
 
         <section className="profile__section">
-          <h4 className="profile__section-title">擅长心法</h4>
+          <h4 className="profile__section-title">该身份拥有的心法</h4>
           {skills.length > 0 ? (
             <div className="profile__skills">
               {skills.map((skill) => (
@@ -112,17 +129,17 @@ export function TeammateProfileModal({ teammate, skills, sessions, onClose, onEd
               ))}
             </div>
           ) : (
-            <p className="profile__empty">还没有标注擅长心法，可点下方「编辑资料」补充。</p>
+            <p className="profile__empty">还没有绑定心法，可点下方「编辑资料」补充。</p>
           )}
         </section>
 
         <section className="profile__section">
           <h4 className="profile__section-title">
-            全部约战安排
+            全部排班安排
             <span className="profile__section-count">{profile.entries.length} 场</span>
           </h4>
           {profile.entries.length === 0 ? (
-            <p className="profile__empty">还没有约战安排，去「群友接打日程」新建一场吧。</p>
+            <p className="profile__empty">还没有排班安排，去「群友接打日程」新建一场吧。</p>
           ) : (
             <ul className="profile-session-list">
               {profile.entries.map(({ session, seats }) => {
