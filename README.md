@@ -432,7 +432,7 @@ resolveSessions() 把 id 换成对象，计算就位人数（已取消场次也�
 | V1 第三阶段 | `feature/stage-3-collaboration` | → `main` [#3](https://github.com/chenshijiao26/j3-scheduler/pull/3) | 创建人权限、场次协作、空席位报名、锁定排班 |
 | **V2 阶段 1** | `feature/v2-stage1-auth-admin` | → `main` [#4](https://github.com/chenshijiao26/j3-scheduler/pull/4) | 自建账号登录墙、角色与管理员后台、标准数据库与迁移脚本、V1 数据兼容、30 秒轮询 |
 | V2 阶段 1 部署适配 | `fix/v2-stage1-optional-pg` | → `main` [#5](https://github.com/chenshijiao26/j3-scheduler/pull/5) | PostgreSQL 驱动改为按需安装，适配单端口发布环境，已部署上线 |
-| **V2 阶段 2** | `feature/v2-stage2-identities` | → `main`（PR 创建后回填） | 多游戏身份与身份心法绑定、同一身份不可同队强校验、身份名册 / 我的身份 / 身份档案、管理后台身份治理、引用保护与 V1 名册映射 |
+| **V2 阶段 2** | `feature/v2-stage2-identities` | → `main` [#6](https://github.com/chenshijiao26/j3-scheduler/pull/6) | 多游戏身份与身份心法绑定、同一身份不可同队强校验、身份名册 / 我的身份 / 身份档案、管理后台身份治理、引用保护与 V1 名册映射 |
 
 提交信息采用 Conventional Commits 规范：
 
