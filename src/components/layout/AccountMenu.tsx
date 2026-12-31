@@ -60,9 +60,7 @@ export function AccountMenu({ user, onOpenAdmin, onChangePassword, onSignOut }: 
         <div className="identity-popover" role="dialog" aria-label="账号菜单">
           <div className="identity-popover__head">
             <strong>{user.username}</strong>
-            <p>
-              {ROLE_LABELS[user.role]} · 当前业务昵称：{user.username}（V2 阶段 2 起将支持多个游戏身份）
-            </p>
+            <p>{ROLE_LABELS[user.role]} · 一个账号可在「我的身份」管理多个游戏身份</p>
           </div>
           <div className="account-menu__actions">
             <button

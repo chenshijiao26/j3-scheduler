@@ -14,8 +14,10 @@ import { getSeatLabel } from './lib/displayUtils'
 import { buildSkillMap, formatSessionDateLabel, getIdentitySkills, groupSkillIdsByIdentity } from './lib/rosterUtils'
 import { resolveSessions, type ResolvedSeat, type ResolvedSession } from './lib/scheduleUtils'
 import {
+  canManageSession,
   describeIdentityConflict,
   findIdentityConflict,
+  isAdminRole,
   isIdentitySeatedInSession,
   isSeatSignedUpByUser,
   isSessionCreator,
@@ -44,6 +46,7 @@ import {
   updateSignupSkill,
 } from './services/sessionService'
 import { createSkill, updateSkill } from './services/skillService'
+import { deleteAdminSkill } from './services/adminService'
 import type {
   GameIdentity,
   IdentityInput,
@@ -59,7 +62,7 @@ type IdentityFormState = { mode: 'create' } | { mode: 'edit'; identity: GameIden
 /** 心法表单弹窗的打开状态：新增，或编辑某个心法 */
 type SkillFormState = { mode: 'create' } | { mode: 'edit'; skill: Skill } | null
 
-/** 场次表单弹窗的打开状态：新建 / 编辑（仅创建人）/ 复制（以原场次为模板新建） */
+/** 场次表单弹窗的打开状态：新建 / 编辑（创建人或管理员）/ 复制（以原场次为模板新建） */
 type SessionFormState =
   | { mode: 'create' }
   | { mode: 'edit'; session: ResolvedSession }
@@ -97,6 +100,9 @@ export default function App() {
   const [deletingIdentity, setDeletingIdentity] = useState<GameIdentity | null>(null)
   const [identityDeleteBusy, setIdentityDeleteBusy] = useState(false)
   const [skillForm, setSkillForm] = useState<SkillFormState>(null)
+  // 管理员删除心法的二次确认（仅管理后台入口触发）
+  const [deletingSkill, setDeletingSkill] = useState<Skill | null>(null)
+  const [skillDeleteBusy, setSkillDeleteBusy] = useState(false)
 
   const [toast, setToast] = useState<string | null>(null)
   const toastTimerRef = useRef<number | null>(null)
@@ -152,7 +158,22 @@ export default function App() {
     [activeSessions, identities.length, skills.length],
   )
 
-  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'super_admin'
+  const isAdmin = isAdminRole(currentUser?.role)
+
+  /** 是否有权管理某场约战：创建人本人或管理员（管理员强制调整会由服务端标注「管理员调整」） */
+  const canManage = useCallback(
+    (session: ResolvedSession) =>
+      canManageSession(session, currentUser?.id ?? null, currentUser?.username ?? null, currentUser?.role ?? null),
+    [currentUser],
+  )
+
+  /** 管理员编辑他人场次（非创建人）时为 true：保留原创建身份并预计会标注「管理员调整」 */
+  const isAdminOverrideSession = useCallback(
+    (session: ResolvedSession) =>
+      isAdmin &&
+      !isSessionCreator(session, currentUser?.id ?? null, currentUser?.username ?? null),
+    [currentUser, isAdmin],
+  )
 
   /** 是否有权管理某个身份：本人或管理员 */
   const canManageIdentity = useCallback(
@@ -286,47 +307,47 @@ export default function App() {
     [myActiveIdentities.length, showToast],
   )
 
-  /** 编辑场次：只有创建人可操作；这里再次校验创建账号 */
+  /** 编辑场次：创建人或管理员可操作（管理员调整他人场次会被服务端标注「管理员调整」） */
   const handleEditSession = useCallback(
     (session: ResolvedSession) => {
-      if (!isSessionCreator(session, currentUser?.id ?? null, currentUser?.username ?? null)) {
-        showToast('只有这场约战的创建人才能编辑')
+      if (!canManage(session)) {
+        showToast('只有这场约战的创建人或管理员才能编辑')
         return
       }
       setSessionForm({ mode: 'edit', session })
     },
-    [currentUser, showToast],
+    [canManage, showToast],
   )
 
-  /** 删除场次：只有创建人可操作 */
+  /** 删除场次：创建人或管理员可操作 */
   const handleDeleteSession = useCallback(
     (session: ResolvedSession) => {
-      if (!isSessionCreator(session, currentUser?.id ?? null, currentUser?.username ?? null)) {
-        showToast('只有这场约战的创建人才能删除')
+      if (!canManage(session)) {
+        showToast('只有这场约战的创建人或管理员才能删除')
         return
       }
       setDeletingSession(session)
     },
-    [currentUser, showToast],
+    [canManage, showToast],
   )
 
-  /** 取消场次：只有创建人可操作 */
+  /** 取消场次：创建人或管理员可操作 */
   const handleCancelSession = useCallback(
     (session: ResolvedSession) => {
-      if (!isSessionCreator(session, currentUser?.id ?? null, currentUser?.username ?? null)) {
-        showToast('只有这场约战的创建人才能取消场次')
+      if (!canManage(session)) {
+        showToast('只有这场约战的创建人或管理员才能取消场次')
         return
       }
       setCancellingSession(session)
     },
-    [currentUser, showToast],
+    [canManage, showToast],
   )
 
-  /** 恢复已取消的场次：只有创建人可操作 */
+  /** 恢复已取消的场次：创建人或管理员可操作 */
   const handleRestoreSession = useCallback(
     async (session: ResolvedSession) => {
-      if (!isSessionCreator(session, currentUser?.id ?? null, currentUser?.username ?? null)) {
-        showToast('只有这场约战的创建人才能恢复场次')
+      if (!canManage(session)) {
+        showToast('只有这场约战的创建人或管理员才能恢复场次')
         return
       }
       try {
@@ -337,14 +358,14 @@ export default function App() {
         showToast(error instanceof Error ? error.message : '恢复场次失败，请稍后重试')
       }
     },
-    [currentUser, reload, showToast],
+    [canManage, reload, showToast],
   )
 
-  /** 锁定 / 解除锁定排班：只有创建人可操作 */
+  /** 锁定 / 解除锁定排班：创建人或管理员可操作 */
   const handleToggleLockSession = useCallback(
     async (session: ResolvedSession) => {
-      if (!isSessionCreator(session, currentUser?.id ?? null, currentUser?.username ?? null)) {
-        showToast('只有这场约战的创建人才能锁定排班')
+      if (!canManage(session)) {
+        showToast('只有这场约战的创建人或管理员才能锁定排班')
         return
       }
       const nextLocked = !isSessionLocked(session)
@@ -352,7 +373,7 @@ export default function App() {
         await setSessionLock(session.id, nextLocked)
         showToast(
           nextLocked
-            ? '已锁定排班：报名者不能再自行取消或调整，以创建人编辑为准'
+            ? '已锁定排班：报名者不能再自行取消或调整，以创建人或管理员编辑为准'
             : '已解除锁定排班：报名者可以自行调整心法或取消报名',
         )
         await reload()
@@ -360,26 +381,31 @@ export default function App() {
         showToast(error instanceof Error ? error.message : '操作失败，请稍后重试')
       }
     },
-    [currentUser, reload, showToast],
+    [canManage, reload, showToast],
   )
 
   /**
    * 提交场次表单（新建 / 编辑 / 复制共用）：
    *  - create / copy：创建账号与创建身份由服务端按当前登录账号校验；
-   *  - edit：再次校验创建人身份。
+   *  - edit：创建人或管理员可操作；管理员调整他人场次时保留原创建身份并标注「管理员调整」。
    */
   const handleSubmitSessionForm = useCallback(
     async (input: NewSessionInput) => {
       if (!sessionForm) return
       if (sessionForm.mode === 'edit') {
         const { session } = sessionForm
-        if (!isSessionCreator(session, currentUser?.id ?? null, currentUser?.username ?? null)) {
-          throw new Error('只有这场约战的创建人才能编辑')
+        if (!canManage(session)) {
+          throw new Error('只有这场约战的创建人或管理员才能编辑')
         }
+        const adminOverride = isAdminOverrideSession(session)
         await updateSession(session.id, input)
         setSessionForm(null)
         setFocusTarget({ dateKey: input.playDate, nonce: Date.now() })
-        showToast('场次修改已保存，已同步给所有群友')
+        showToast(
+          adminOverride
+            ? '管理员调整已保存，场次已标注「管理员调整」并同步给所有群友'
+            : '场次修改已保存，已同步给所有群友',
+        )
         await reload()
         return
       }
@@ -390,7 +416,7 @@ export default function App() {
       showToast(sessionForm.mode === 'copy' ? '已复制并创建新场次，已同步给所有群友' : '场次已创建，已同步给所有群友')
       await reload()
     },
-    [sessionForm, currentUser, reload, showToast],
+    [sessionForm, canManage, isAdminOverrideSession, reload, showToast],
   )
 
   /** 确认删除场次 */
@@ -398,11 +424,12 @@ export default function App() {
     if (!deletingSession) return
     setSessionBusy(true)
     try {
-      if (!isSessionCreator(deletingSession, currentUser?.id ?? null, currentUser?.username ?? null)) {
-        throw new Error('只有这场约战的创建人才能删除')
+      if (!canManage(deletingSession)) {
+        throw new Error('只有这场约战的创建人或管理员才能删除')
       }
+      const adminOverride = isAdminOverrideSession(deletingSession)
       await deleteSession(deletingSession.id)
-      showToast('场次已删除，相关席位与报名记录已一并移除')
+      showToast(adminOverride ? '管理员已删除该场次（已记入审计日志）' : '场次已删除，相关席位与报名记录已一并移除')
       setDeletingSession(null)
       await reload()
     } catch (error) {
@@ -410,18 +437,23 @@ export default function App() {
     } finally {
       setSessionBusy(false)
     }
-  }, [deletingSession, currentUser, reload, showToast])
+  }, [deletingSession, canManage, isAdminOverrideSession, reload, showToast])
 
   /** 确认取消场次（标记为已取消，不删数据） */
   const handleConfirmCancelSession = useCallback(async () => {
     if (!cancellingSession) return
     setSessionBusy(true)
     try {
-      if (!isSessionCreator(cancellingSession, currentUser?.id ?? null, currentUser?.username ?? null)) {
-        throw new Error('只有这场约战的创建人才能取消场次')
+      if (!canManage(cancellingSession)) {
+        throw new Error('只有这场约战的创建人或管理员才能取消场次')
       }
+      const adminOverride = isAdminOverrideSession(cancellingSession)
       await setSessionStatus(cancellingSession.id, 'cancelled')
-      showToast('场次已取消，群友不能再报名；创建人可随时恢复')
+      showToast(
+        adminOverride
+          ? '管理员已取消该场次并标注「管理员调整」，创建人可随时恢复'
+          : '场次已取消，群友不能再报名；创建人可随时恢复',
+      )
       setCancellingSession(null)
       await reload()
     } catch (error) {
@@ -429,7 +461,7 @@ export default function App() {
     } finally {
       setSessionBusy(false)
     }
-  }, [cancellingSession, currentUser, reload, showToast])
+  }, [cancellingSession, canManage, isAdminOverrideSession, reload, showToast])
 
   /* ------------------------------ 席位：空位报名 / 报名者调整 / 取消 ------------------------------ */
 
@@ -571,6 +603,22 @@ export default function App() {
     [skillForm, reload, showToast],
   )
 
+  /** 管理后台删除心法：先弹出二次确认；被身份或历史场次引用时后端会 409 拒绝并提示 */
+  const handleConfirmDeleteSkill = useCallback(async () => {
+    if (!deletingSkill) return
+    setSkillDeleteBusy(true)
+    try {
+      await deleteAdminSkill(deletingSkill.id)
+      showToast(`已删除心法「${deletingSkill.name}」`)
+      setDeletingSkill(null)
+      await reload()
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '删除心法失败，请稍后重试')
+    } finally {
+      setSkillDeleteBusy(false)
+    }
+  }, [deletingSkill, reload, showToast])
+
   /* ------------------------------ 弹窗所需的派生数据 ------------------------------ */
 
   const profileIdentity = profileIdentityId != null ? identities.find((item) => item.id === profileIdentityId) ?? null : null
@@ -622,6 +670,7 @@ export default function App() {
               sessions={resolvedSessions}
               currentUserId={auth.user.id}
               currentUsername={auth.user.username}
+              currentRole={auth.user.role}
               syncStatus={status}
               syncError={errorMessage}
               focusTarget={focusTarget}
@@ -698,6 +747,14 @@ export default function App() {
               onEditIdentity={openEditIdentity}
               onDeleteIdentity={setDeletingIdentity}
               onToggleArchive={handleToggleArchiveIdentity}
+              onEditSession={handleEditSession}
+              onDeleteSession={handleDeleteSession}
+              onCancelSession={handleCancelSession}
+              onRestoreSession={handleRestoreSession}
+              onToggleLockSession={handleToggleLockSession}
+              onAddSkill={openAddSkill}
+              onEditSkill={openEditSkill}
+              onDeleteSkill={setDeletingSkill}
             />
           )}
         </div>
@@ -723,6 +780,9 @@ export default function App() {
           myIdentities={myIdentities}
           allSessions={resolvedSessions}
           currentUsername={auth.user.username}
+          creatorLocked={
+            sessionForm.mode === 'edit' && isAdminOverrideSession(sessionForm.session)
+          }
           onClose={() => setSessionForm(null)}
           onSubmit={handleSubmitSessionForm}
         />
@@ -760,9 +820,9 @@ export default function App() {
             {deletingSession.start_time}-{deletingSession.end_time} 这场约战吗？
           </p>
           <ul className="confirm-dialog__list">
-            <li>该场次的三个席位与群友报名记录会一并删除；</li>
+            <li>该场次的全部 {deletingSession.team_size} 个席位（{getSeatLabel(1)} 至 {getSeatLabel(deletingSession.team_size)}）与群友报名记录会一并删除；</li>
             <li>删除后无法恢复，如果想保留记录可以改用「取消场次」；</li>
-            <li>只有创建人「{deletingSession.creator_name}」可以删除这场约战。</li>
+            <li>只有创建人「{deletingSession.creator_name}」或管理员可以删除这场约战。</li>
           </ul>
           <p className="confirm-dialog__hint">删除后所有群友将不再看到这场约战。</p>
         </ConfirmDialog>
@@ -787,7 +847,7 @@ export default function App() {
           <ul className="confirm-dialog__list">
             <li>场次会标记为「已取消」，群友不能再报名或调整席位；</li>
             <li>已有席位与报名记录会保留，取消后可以随时点「恢复场次」重新开放；</li>
-            <li>只有创建人「{cancellingSession.creator_name}」可以取消这场约战。</li>
+            <li>创建人「{cancellingSession.creator_name}」或管理员可以取消这场约战；管理员操作他人场次会标注「管理员调整」。</li>
           </ul>
           <p className="confirm-dialog__hint">取消后所有群友都会看到「已取消」标记。</p>
         </ConfirmDialog>
@@ -854,6 +914,30 @@ export default function App() {
           onClose={() => setSkillForm(null)}
           onSubmit={handleSubmitSkill}
         />
+      )}
+
+      {/* 管理员删除心法二次确认 */}
+      {deletingSkill && (
+        <ConfirmDialog
+          title="删除心法"
+          confirmText="确认删除"
+          danger
+          busy={skillDeleteBusy}
+          onCancel={() => {
+            if (!skillDeleteBusy) setDeletingSkill(null)
+          }}
+          onConfirm={handleConfirmDeleteSkill}
+        >
+          <p className="confirm-dialog__lead">
+            确定要删除心法「<strong>{deletingSkill.name}</strong>」吗？
+          </p>
+          <ul className="confirm-dialog__list">
+            <li>若该心法已被身份绑定或被历史场次席位引用，系统会拒绝删除，避免排班数据损坏；</li>
+            <li>未被引用的心法删除后无法恢复，请确认没有身份再需要使用它；</li>
+            <li>本次操作会记入审计日志。</li>
+          </ul>
+          <p className="confirm-dialog__hint">建议先确认该心法没有出现在任何身份与场次中。</p>
+        </ConfirmDialog>
       )}
 
       {toast && (

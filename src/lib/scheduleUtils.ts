@@ -16,10 +16,10 @@ export interface ResolvedSeat {
   signedUpByUserId: number | null
 }
 
-/** 场次展示模型：原始场次 + 解析后的三个席位 + 就位人数 */
+/** 场次展示模型：原始场次 + 按实际队伍人数解析后的席位 + 就位人数 */
 export interface ResolvedSession extends Omit<ArenaSession, 'seats'> {
   seats: ResolvedSeat[]
-  /** 已就位人数：身份与心法都已确定的席位数（0~3） */
+  /** 已就位人数：身份与心法都已确定的席位数（0 ~ team_size） */
   readyCount: number
 }
 
@@ -28,7 +28,7 @@ export function isSeatReady(seat: ResolvedSeat | undefined): boolean {
   return Boolean(seat?.identity && seat?.skill)
 }
 
-/** 把席位原始行解析成 ResolvedSeat（固定补齐 3 个席位，缺的按空席位处理） */
+/** 把席位原始行解析成 ResolvedSeat（空位返回空字段） */
 function resolveSeat(
   seat: SessionSeat | undefined,
   seatIndex: number,
@@ -46,10 +46,22 @@ function resolveSeat(
   }
 }
 
+/** 场次实际队伍人数：限制在 2~25，历史数据缺字段时回退为 3 人 */
+export function getSessionTeamSize(session: Pick<ArenaSession, 'team_size'>): number {
+  const size = Number(session.team_size) || 3
+  return Math.min(25, Math.max(2, size))
+}
+
+/** 大规模场次（10 人 / 25 人）：页面用紧凑网格展示席位，避免卡片过长 */
+export function isLargeSession(session: Pick<ArenaSession, 'team_size'>): boolean {
+  return getSessionTeamSize(session) >= 10
+}
+
 /**
  * 批量解析场次（按日期、开始时间排序）。
  * 已取消的场次也会保留并解析，页面用淡色「已取消」样式展示，方便创建人恢复或删除；
  * 统计数字、身份档案与心法出场统计由上层只取 status === 'active' 的场次。
+ * 席位按实际队伍人数动态生成（队员一 … 队员N），缺少的席位行按空席位补齐。
  * 注意：这里传入全部身份（包含已归档），保证历史场次仍能显示当时上阵的身份。
  */
 export function resolveSessions(sessions: ArenaSession[], identities: GameIdentity[], skills: Skill[]): ResolvedSession[] {
@@ -58,16 +70,19 @@ export function resolveSessions(sessions: ArenaSession[], identities: GameIdenti
 
   return sessions
     .map((session) => {
-      const seats = [1, 2, 3].map((seatIndex) =>
-        resolveSeat(
+      const teamSize = getSessionTeamSize(session)
+      const seats = Array.from({ length: teamSize }, (_, index) => {
+        const seatIndex = index + 1
+        return resolveSeat(
           session.seats.find((seat) => seat.seat_index === seatIndex),
           seatIndex,
           identityMap,
           skillMap,
-        ),
-      )
+        )
+      })
       return {
         ...session,
+        team_size: teamSize,
         seats,
         readyCount: seats.filter(isSeatReady).length,
       }

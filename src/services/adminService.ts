@@ -28,3 +28,8 @@ export function forceLogoutUser(userId: number): Promise<{ ok: boolean; revoked:
 export function deleteAdminUser(userId: number): Promise<{ ok: boolean }> {
   return apiDelete(`/api/admin/users/${userId}`)
 }
+
+/** 管理员删除心法（被身份或历史场次引用时后端返回 409 并说明原因） */
+export function deleteAdminSkill(skillId: number): Promise<{ ok: boolean }> {
+  return apiDelete(`/api/admin/skills/${skillId}`)
+}

@@ -7,10 +7,10 @@ interface LoginPageProps {
 }
 
 const FEATURES = [
-  { title: '群友接打日程', desc: '按周查看约战、创建场次、空位报名与绑定心法，改动实时同步给所有群友。' },
-  { title: '队友名册与档案', desc: '维护游戏角色与擅长心法，点开档案可查看全部安排并一键复制发群。' },
-  { title: '心法图鉴', desc: '按门派与颜色快速识别心法，统计擅长人数与约战出场次数。' },
-  { title: '账号与管理后台', desc: '自建账号登录，管理员可维护用户、身份、排班并查看审计日志。' },
+  { title: '群友接打日程', desc: '支持 22PVP、33PVP、扬刀大会、55PVP、绝境战场、10 人与 25 人副本等玩法，可按需自定义实际队伍人数，空位报名并绑定心法，改动实时同步。' },
+  { title: '我的身份与身份名册', desc: '一个账号可拥有多个游戏身份，每个身份绑定自己的心法；同一身份一场约战只能上场一次（同一账号不同心法也不能同时组队）。' },
+  { title: '心法图鉴', desc: '按门派与颜色快速识别心法，统计拥有该心法的身份数与约战出场次数。' },
+  { title: '账号与管理后台', desc: '自建账号登录，管理员可维护用户、身份、排班与心法图鉴并查看审计日志。' },
 ]
 
 /**
@@ -64,7 +64,7 @@ export function LoginPage({ onLogin, onRegister }: LoginPageProps) {
             <span className="brand__logo" aria-hidden="true">剑</span>
             <div className="brand__text">
               <h1 className="brand__title">剑三竞技场·群友接打日程</h1>
-              <p className="brand__subtitle">三人成队·群友实时协作</p>
+              <p className="brand__subtitle">多玩法开团·群友实时协作</p>
             </div>
           </div>
 
@@ -90,7 +90,7 @@ export function LoginPage({ onLogin, onRegister }: LoginPageProps) {
             <ol>
               <li>注册自己的用户名和密码，或联系管理员获取账号；</li>
               <li>登录后进入「群友接打日程」，发起约战或点击空席位报名；</li>
-              <li>在「队友名册」维护角色与擅长心法，管理员可在「管理后台」维护全站数据。</li>
+              <li>在「我的身份」创建角色并绑定心法，在「身份名册」「心法图鉴」查看全站资料，管理员可在「管理后台」维护全站数据。</li>
             </ol>
           </div>
         </section>

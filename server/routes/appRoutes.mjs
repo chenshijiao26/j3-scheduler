@@ -1,17 +1,21 @@
 /**
- * 业务数据 API（V2 阶段 2：游戏身份 + 身份心法 + 三人场次席位）。
+ * 业务数据 API（V2 阶段 3：组队模式 + 动态席位 + 管理员排班调整）。
  *
  * 安全与业务规则（均在服务端强制校验，不能只靠前端隐藏）：
  *  - 所有路由先经 server.mjs 的 requireAuth，未登录返回 401；
  *  - 身份只能由本人创建 / 管理，管理员可治理任意身份；
  *  - 核心规则：同一场次中同一个身份只能出现一次（即使选不同心法也不行）→ 对应剑三「同账号不同心法不能同时组队」；
  *  - 席位只能绑定「身份 + 该身份拥有的一个心法」；报名只能使用自己名下的身份；
- *  - 创建人负责编辑 / 取消 / 删除 / 锁定自己的场次；报名者本人可调整心法或取消报名（未锁定时）。
+ *  - 组队模式与队伍人数按 server/teamModes.mjs 校验，席位数量必须等于实际队伍人数（动态 2~25 人）；
+ *  - 创建人负责编辑 / 取消 / 删除 / 锁定自己的场次；管理员（admin / super_admin）可强制调整任意场次，
+ *    非创建人的管理员操作会在场次上标记「管理员调整」并记入审计日志；
+ *  - 报名者本人可调整心法或取消报名（未锁定时）。
  */
 import { query, transaction } from '../db/database.mjs'
 import { requireRole } from '../auth/session.mjs'
 import { writeAuditLog } from '../audit/auditLog.mjs'
 import { HttpError, sendJson } from '../http.mjs'
+import { DEFAULT_TEAM_MODE_KEY, clampTeamSize, findTeamMode, getSeatLabel, getTeamModeOrDefault } from '../teamModes.mjs'
 
 function nowIso() {
   return new Date().toISOString()
@@ -32,6 +36,12 @@ function normalizeSession(row, seats) {
     creator_user_id: row.creator_user_id == null ? null : Number(row.creator_user_id),
     creator_identity_id: row.creator_identity_id == null ? null : Number(row.creator_identity_id),
     status: row.status,
+    // 组队模式与动态队伍人数（V2 阶段 3；历史场次默认 33PVP / 3 人）
+    mode: row.mode || DEFAULT_TEAM_MODE_KEY,
+    team_size: Number(row.team_size) || 3,
+    // 是否被管理员（非创建人）强制调整过
+    admin_adjusted: bool(row.admin_adjusted),
+    admin_adjusted_by: row.admin_adjusted_by ?? null,
     created_at: row.created_at,
     seats: seats.map((seat) => ({
       id: Number(seat.id),
@@ -227,10 +237,21 @@ function isSessionCreator(session, user) {
   return session.creator_name === user.username
 }
 
-function assertCreator(session, user) {
-  if (!isSessionCreator(session, user)) {
-    throw new HttpError(403, '只有这场约战的创建人才能操作')
-  }
+/** 是否管理员角色（admin / super_admin） */
+function isAdminUser(user) {
+  return user.role === 'admin' || user.role === 'super_admin'
+}
+
+/** 创建人负责编辑；管理员可强制调整任意场次，普通用户不能改他人场次 */
+function assertCreatorOrAdmin(session, user) {
+  if (isSessionCreator(session, user)) return
+  if (isAdminUser(user)) return
+  throw new HttpError(403, '只有这场约战的创建人或管理员才能操作')
+}
+
+/** 管理员强制调整：管理员操作了不属于自己的场次（用于标注「管理员调整」与写审计日志） */
+function isAdminOverride(session, user) {
+  return isAdminUser(user) && !isSessionCreator(session, user)
 }
 
 /** 校验身份是否拥有该心法（席位只能绑定「身份 + 该身份下的一个心法」） */
@@ -262,11 +283,12 @@ async function assertNoIdentityConflict(identity, playDate, startTime, endTime, 
 }
 
 /**
- * 校验场次输入：
+ * 校验场次输入（V2 阶段 3：组队模式 + 动态队伍人数）：
  *  - 日期时间合法；
- *  - 每个席位必须是「身份 + 该身份的心法」或同时为空；
+ *  - 组队模式必须是 server/teamModes.mjs 中定义的模式，实际队伍人数在允许范围内（2 人模式固定 2 人）；
+ *  - 席位数量必须等于实际队伍人数（队员一 … 队员N），每席必须是「身份 + 该身份的心法」或同时为空；
  *  - 同一场次内同一身份只能出现一次（即使选不同心法也不行）；
- *  - 创建身份必须属于当前账号（且未归档；编辑时允许保留原创建身份）。
+ *  - 创建身份必须属于当前账号（编辑时允许保留原创建身份，管理员调整他人场次时保留原创建身份）。
  */
 async function validateSessionInput(body, user, existingSession = null) {
   const playDate = String(body.playDate || '').slice(0, 10)
@@ -278,7 +300,19 @@ async function validateSessionInput(body, user, existingSession = null) {
   if (!/^\d{2}:\d{2}$/.test(startTime) || !/^\d{2}:\d{2}$/.test(endTime) || startTime >= endTime) {
     throw new HttpError(400, '请填写正确的开始与结束时间')
   }
-  if (rawSeats.length !== 3) throw new HttpError(400, '每场约战必须有三个席位')
+
+  // 组队模式：旧客户端未传 mode 时按默认 33PVP 处理（兼容 V1 / V2 阶段 2 数据）
+  const modeKey = body.mode == null || body.mode === '' ? DEFAULT_TEAM_MODE_KEY : String(body.mode).trim()
+  const modeInfo = findTeamMode(modeKey)
+  if (!modeInfo) throw new HttpError(400, '请选择正确的组队模式')
+  const requestedSize = body.teamSize == null ? rawSeats.length || modeInfo.maxSize : Number(body.teamSize)
+  if (!modeInfo.fixedSize && (!Number.isInteger(requestedSize) || requestedSize < 2 || requestedSize > modeInfo.maxSize)) {
+    throw new HttpError(400, `${modeInfo.name}的队伍人数需在 2 到 ${modeInfo.maxSize} 人之间`)
+  }
+  const teamSize = clampTeamSize(modeInfo, requestedSize)
+  if (rawSeats.length !== teamSize) {
+    throw new HttpError(400, `${modeInfo.name}（${teamSize} 人）需要填写 ${teamSize} 个席位，请刷新后重试`)
+  }
 
   const seenIdentityIds = new Set()
   const seats = []
@@ -286,7 +320,7 @@ async function validateSessionInput(body, user, existingSession = null) {
     const raw = rawSeats[index] || {}
     const identityId = raw.identityId == null ? null : Number(raw.identityId)
     const skillId = raw.skillId == null ? null : Number(raw.skillId)
-    const label = `队员${index + 1}`
+    const label = getSeatLabel(index + 1)
     if ((identityId == null) !== (skillId == null)) {
       throw new HttpError(400, `${label}：请同时选择身份与心法，或一起留空`)
     }
@@ -306,8 +340,11 @@ async function validateSessionInput(body, user, existingSession = null) {
   const rawCreatorIdentityId = body.creatorIdentityId == null ? null : Number(body.creatorIdentityId)
   if (rawCreatorIdentityId != null) {
     creatorIdentity = await findIdentityOrThrow(rawCreatorIdentityId)
-    if (Number(creatorIdentity.user_id) !== user.id) throw new HttpError(403, '创建身份只能选择自己名下的身份')
-    const isExistingCreator = existingSession && Number(existingSession.creator_identity_id) === rawCreatorIdentityId
+    const isExistingCreator = existingSession != null && Number(existingSession.creator_identity_id) === rawCreatorIdentityId
+    // 普通创建 / 切换创建身份时，只能选自己名下的身份；管理员调整他人场次时保留原创建身份（不要求归属自己）
+    if (!isExistingCreator && Number(creatorIdentity.user_id) !== user.id) {
+      throw new HttpError(403, '创建身份只能选择自己名下的身份')
+    }
     if (bool(creatorIdentity.is_archived) && !isExistingCreator) {
       throw new HttpError(400, '所选创建身份已归档，请选择其他身份')
     }
@@ -317,10 +354,20 @@ async function validateSessionInput(body, user, existingSession = null) {
     throw new HttpError(400, '请选择创建身份（可在「我的身份」中创建）')
   }
 
-  return { playDate, startTime, endTime, note: note || null, seats, creatorIdentity }
+  return {
+    playDate,
+    startTime,
+    endTime,
+    note: note || null,
+    mode: modeInfo.key,
+    modeInfo,
+    teamSize,
+    seats,
+    creatorIdentity,
+  }
 }
 
-/** POST /api/sessions：新建场次 + 三条席位（事务保证原子性） */
+/** POST /api/sessions：新建场次 + 按实际队伍人数生成席位（事务保证原子性） */
 export async function handleCreateSession(req, res, body) {
   const user = req.authUser
   const input = await validateSessionInput(body, user)
@@ -332,8 +379,8 @@ export async function handleCreateSession(req, res, body) {
   const now = nowIso()
   const createdId = await transaction(async (run) => {
     const inserted = await run(
-      `INSERT INTO sessions (play_date, start_time, end_time, note, creator_name, creator_teammate_id, creator_user_id, creator_identity_id, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'active', ?, ?) RETURNING id`,
+      `INSERT INTO sessions (play_date, start_time, end_time, note, creator_name, creator_teammate_id, creator_user_id, creator_identity_id, status, mode, team_size, admin_adjusted, admin_adjusted_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'active', ?, ?, 0, NULL, ?, ?) RETURNING id`,
       [
         input.playDate,
         input.startTime,
@@ -342,6 +389,8 @@ export async function handleCreateSession(req, res, body) {
         input.creatorIdentity.nickname,
         user.id,
         input.creatorIdentity.id,
+        input.mode,
+        input.teamSize,
         now,
         now,
       ],
@@ -359,12 +408,20 @@ export async function handleCreateSession(req, res, body) {
   sendJson(res, 201, { id: createdId })
 }
 
-/** PUT /api/sessions/:id：编辑场次（仅创建人） */
+/** PUT /api/sessions/:id：编辑场次（创建人，或管理员强制调整并标注「管理员调整」） */
 export async function handleUpdateSession(req, res, body, sessionId) {
   const user = req.authUser
   const session = await getSessionOrThrow(sessionId)
-  assertCreator(session, user)
+  assertCreatorOrAdmin(session, user)
   const input = await validateSessionInput(body, user, session)
+  // 管理员调整他人场次时不能顺手更换创建身份（避免把场次归属改到自己名下）
+  if (
+    isAdminOverride(session, user) &&
+    session.creator_identity_id != null &&
+    Number(input.creatorIdentity.id) !== Number(session.creator_identity_id)
+  ) {
+    throw new HttpError(403, '管理员调整他人场次时需保留原创建身份，不能更换创建人')
+  }
   for (const seat of input.seats) {
     if (seat.identityId == null) continue
     const identity = await findIdentityOrThrow(seat.identityId)
@@ -374,10 +431,35 @@ export async function handleUpdateSession(req, res, body, sessionId) {
   const existing = await query('SELECT * FROM session_seats WHERE session_id = ?', [sessionId])
   const existingByIndex = new Map(existing.map((seat) => [Number(seat.seat_index), seat]))
   const now = nowIso()
+  const adminOverride = isAdminOverride(session, user)
+  const adminAdjusted = adminOverride ? 1 : bool(session.admin_adjusted) ? 1 : 0
+  const adminAdjustedBy = adminOverride ? user.username : session.admin_adjusted_by
+  // 创建身份没变时保留原 creator_name 快照（兼容历史数据），变更时跟随新创建身份
+  const creatorChanged = Number(session.creator_identity_id) !== Number(input.creatorIdentity.id)
+  const creatorName = creatorChanged ? input.creatorIdentity.nickname : session.creator_name
+
   await transaction(async (run) => {
     await run(
-      'UPDATE sessions SET play_date = ?, start_time = ?, end_time = ?, note = ?, creator_identity_id = ?, creator_name = ?, updated_at = ? WHERE id = ?',
-      [input.playDate, input.startTime, input.endTime, input.note, input.creatorIdentity.id, input.creatorIdentity.nickname, now, sessionId],
+      `UPDATE sessions
+       SET play_date = ?, start_time = ?, end_time = ?, note = ?, mode = ?, team_size = ?,
+           creator_identity_id = ?, creator_name = ?, creator_user_id = ?,
+           admin_adjusted = ?, admin_adjusted_by = ?, updated_at = ?
+       WHERE id = ?`,
+      [
+        input.playDate,
+        input.startTime,
+        input.endTime,
+        input.note,
+        input.mode,
+        input.teamSize,
+        input.creatorIdentity.id,
+        creatorName,
+        input.creatorIdentity.user_id,
+        adminAdjusted,
+        adminAdjustedBy,
+        now,
+        sessionId,
+      ],
     )
     for (const seat of input.seats) {
       const oldSeat = existingByIndex.get(seat.seatIndex)
@@ -400,38 +482,100 @@ export async function handleUpdateSession(req, res, body, sessionId) {
         )
       }
     }
+    // 队伍人数调小时，删除多出来的席位（这些席位上的报名记录随席位一并移除）
+    for (const oldSeat of existing) {
+      if (Number(oldSeat.seat_index) > input.teamSize) {
+        await run('DELETE FROM session_seats WHERE id = ?', [oldSeat.id])
+      }
+    }
   })
+
+  if (adminOverride) {
+    await writeAuditLog({
+      actorId: user.id,
+      actorName: user.username,
+      action: 'admin_adjust_session',
+      targetType: 'session',
+      targetId: sessionId,
+      detail: `管理员调整场次 #${sessionId}（${input.playDate} ${input.startTime}-${input.endTime}，${input.modeInfo.name}，${input.teamSize} 人）`,
+    })
+  }
   sendJson(res, 200, { ok: true })
 }
 
-/** DELETE /api/sessions/:id：删除场次（仅创建人） */
+/** DELETE /api/sessions/:id：删除场次（创建人，或管理员强制删除） */
 export async function handleDeleteSession(req, res, _body, sessionId) {
+  const user = req.authUser
   const session = await getSessionOrThrow(sessionId)
-  assertCreator(session, req.authUser)
+  assertCreatorOrAdmin(session, user)
   await query('DELETE FROM sessions WHERE id = ?', [sessionId])
+  if (isAdminOverride(session, user)) {
+    await writeAuditLog({
+      actorId: user.id,
+      actorName: user.username,
+      action: 'admin_delete_session',
+      targetType: 'session',
+      targetId: sessionId,
+      detail: `管理员删除场次 #${sessionId}（${String(session.play_date).slice(0, 10)} ${session.start_time}-${session.end_time}，创建人 ${session.creator_name}）`,
+    })
+  }
   sendJson(res, 200, { ok: true })
 }
 
-/** PATCH /api/sessions/:id/status：取消 / 恢复场次（仅创建人） */
+/** PATCH /api/sessions/:id/status：取消 / 恢复场次（创建人，或管理员强制调整并标注） */
 export async function handleSetSessionStatus(req, res, body, sessionId) {
+  const user = req.authUser
   const session = await getSessionOrThrow(sessionId)
-  assertCreator(session, req.authUser)
+  assertCreatorOrAdmin(session, user)
   const status = body.status
   if (status !== 'active' && status !== 'cancelled') throw new HttpError(400, '无效的场次状态')
-  await query('UPDATE sessions SET status = ?, updated_at = ? WHERE id = ?', [status, nowIso(), sessionId])
+  const adminOverride = isAdminOverride(session, user)
+  const adminAdjusted = adminOverride ? 1 : bool(session.admin_adjusted) ? 1 : 0
+  const adminAdjustedBy = adminOverride ? user.username : session.admin_adjusted_by
+  await query(
+    'UPDATE sessions SET status = ?, admin_adjusted = ?, admin_adjusted_by = ?, updated_at = ? WHERE id = ?',
+    [status, adminAdjusted, adminAdjustedBy, nowIso(), sessionId],
+  )
+  if (adminOverride) {
+    await writeAuditLog({
+      actorId: user.id,
+      actorName: user.username,
+      action: status === 'cancelled' ? 'admin_cancel_session' : 'admin_restore_session',
+      targetType: 'session',
+      targetId: sessionId,
+      detail: `管理员${status === 'cancelled' ? '取消' : '恢复'}场次 #${sessionId}（创建人 ${session.creator_name}）`,
+    })
+  }
   sendJson(res, 200, { ok: true })
 }
 
-/** PATCH /api/sessions/:id/lock：锁定 / 解除锁定排班（仅创建人） */
+/** PATCH /api/sessions/:id/lock：锁定 / 解除锁定排班（创建人，或管理员强制调整并标注） */
 export async function handleSetSessionLock(req, res, body, sessionId) {
+  const user = req.authUser
   const session = await getSessionOrThrow(sessionId)
-  assertCreator(session, req.authUser)
+  assertCreatorOrAdmin(session, user)
   const locked = body.locked ? 1 : 0
   const now = nowIso()
+  const adminOverride = isAdminOverride(session, user)
+  const adminAdjusted = adminOverride ? 1 : bool(session.admin_adjusted) ? 1 : 0
+  const adminAdjustedBy = adminOverride ? user.username : session.admin_adjusted_by
   await transaction(async (run) => {
     await run('UPDATE session_seats SET is_locked = ?, updated_at = ? WHERE session_id = ?', [locked, now, sessionId])
-    await run('UPDATE sessions SET updated_at = ? WHERE id = ?', [now, sessionId])
+    await run(
+      'UPDATE sessions SET admin_adjusted = ?, admin_adjusted_by = ?, updated_at = ? WHERE id = ?',
+      [adminAdjusted, adminAdjustedBy, now, sessionId],
+    )
   })
+  if (adminOverride) {
+    await writeAuditLog({
+      actorId: user.id,
+      actorName: user.username,
+      action: locked ? 'admin_lock_session' : 'admin_unlock_session',
+      targetType: 'session',
+      targetId: sessionId,
+      detail: `管理员${locked ? '锁定' : '解除锁定'}场次 #${sessionId} 的排班（创建人 ${session.creator_name}）`,
+    })
+  }
   sendJson(res, 200, { ok: true })
 }
 
@@ -525,6 +669,7 @@ function normalizeSkillBody(body) {
 }
 
 export async function handleCreateSkill(req, res, body) {
+  const actor = req.authUser
   const input = normalizeSkillBody(body)
   const now = nowIso()
   const created = await query(
@@ -532,10 +677,20 @@ export async function handleCreateSkill(req, res, body) {
      VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     [input.name, input.iconText, input.color, input.category, input.description, now, now],
   )
-  sendJson(res, 201, { id: Number(created[0].id) })
+  const createdId = Number(created[0].id)
+  await writeAuditLog({
+    actorId: actor.id,
+    actorName: actor.username,
+    action: 'create_skill',
+    targetType: 'skill',
+    targetId: createdId,
+    detail: `新增心法「${input.name}」`,
+  })
+  sendJson(res, 201, { id: createdId })
 }
 
 export async function handleUpdateSkill(req, res, body, skillId) {
+  const actor = req.authUser
   const input = normalizeSkillBody(body)
   const updated = await query(
     `UPDATE skills SET name = ?, icon_text = ?, color = ?, category = ?, description = ?, updated_at = ?
@@ -543,6 +698,14 @@ export async function handleUpdateSkill(req, res, body, skillId) {
     [input.name, input.iconText, input.color, input.category, input.description, nowIso(), skillId],
   )
   if (!updated.length) throw new HttpError(404, '心法不存在')
+  await writeAuditLog({
+    actorId: actor.id,
+    actorName: actor.username,
+    action: 'update_skill',
+    targetType: 'skill',
+    targetId: skillId,
+    detail: `编辑心法「${input.name}」`,
+  })
   sendJson(res, 200, { ok: true })
 }
 

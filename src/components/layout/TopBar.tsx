@@ -57,7 +57,7 @@ export function TopBar({
           </span>
           <div className="brand__text">
             <h1 className="brand__title">剑三竞技场·群友接打日程</h1>
-            <p className="brand__subtitle">三人成队·群友实时协作</p>
+            <p className="brand__subtitle">多玩法开团·群友实时协作</p>
           </div>
         </div>
 

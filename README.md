@@ -1,11 +1,11 @@
 # 剑三竞技场·群友接打日程（V2）
 
-> 三人成队 · 群友实时协作 —— 面向剑三（剑网 3）竞技场固定队 / 群友小队的约战排班 Web App。
+> 多玩法开团 · 群友实时协作 —— 面向剑三（剑网 3）竞技场 / 副本 / 战场固定队与群友小队的约战排班 Web App。
 
 - **GitHub 仓库**：<https://github.com/chenshijiao26/j3-scheduler>
 - **技术栈**：React 19 + TypeScript + Vite + Node.js 22（原生 HTTP）+ SQLite（默认）/ PostgreSQL（可选）；密码哈希 bcryptjs
-- **当前进度**：**V2 阶段 2 已完成**（阶段 1：自建账号登录墙、角色与管理员后台、标准数据库迁移；阶段 2：多游戏身份、身份心法绑定、同一身份不可同队强校验、身份名册 / 我的身份、管理后台身份治理）
-- **V2 后续阶段**：阶段 3 多组队模式与动态人数（2 / 3 / 5 / 10 / 25 人）、排班页与统计适配、管理员排班与心法维护 → 阶段 4 审计日志后台、回归测试与自托管文档完善
+- **当前进度**：**V2 阶段 3 已完成**（阶段 1：自建账号登录墙、角色与管理员后台、标准数据库迁移；阶段 2：多游戏身份、身份心法绑定、同一身份不可同队强校验、身份名册 / 我的身份、管理后台身份治理；阶段 3：2/3/5/10/25 人组队模式与动态席位、10/25 人紧凑网格、管理员排班强制调整与「管理员调整」标注、心法图鉴维护、V1 数据兼容）
+- **V2 后续阶段**：阶段 4 审计日志后台（筛选与展示）、回归测试与自托管文档完善
 - **V1 历史**：V1 的三个阶段（WorkBuddy 云服务版本）已合并进 `main`，提交与 PR 记录见第十节；V2 已彻底移除 WorkBuddy 登录与云 SDK 依赖
 
 ---
@@ -17,10 +17,11 @@
 - **登录墙**：未登录只显示登录 / 注册引导页，不请求、不渲染任何日程、名册、心法数据；后端所有业务 API 强制校验登录态，未登录返回 `401`；
 - **顶部栏**：标题与副标题、账号与角色入口、4 个实时统计（场次 / 席位 / 身份 / 心法）、同步状态（30 秒轮询 + 聚焦刷新）；
 - **周历条**：按「周日 ~ 周六」展示一周，有约战的日期下方显示小蓝点；
-- **日程页**：按日期分组展示约战卡片、时间段、就位状态、三个席位（心法图标 + 游戏身份昵称 + 心法名 + 就位绿点）、创建身份与备注；创建人可编辑 / 复制 / 取消 / 恢复 / 锁定 / 删除自己创建的场次，其他登录用户可复制场次或用自己的身份报名空席位；
+- **日程页**：按日期分组展示约战卡片、组队模式与队伍人数、时间段、就位状态（如 `3/5 已就位`）、按实际人数动态生成的席位（队员一 … 队员N，心法图标 + 游戏身份昵称 + 心法名 + 就位绿点）、创建身份与备注；10 / 25 人场次使用紧凑网格避免卡片过长；创建人可编辑 / 复制 / 取消 / 恢复 / 锁定 / 删除自己创建的场次，管理员可强制调整任意场次并标注「管理员调整」；
+- **组队模式**：22PVP模式（固定 2 人）、33PVP模式 / 扬刀大会（上限 3）、55PVP模式 / 绝境战场（上限 5）、10人周常副本（上限 10）、25人普通周常 / 25挑战周常（上限 25）；除 2 人模式外创建时可自定义实际队伍人数（2 ~ 上限），席位按实际人数动态生成；
 - **身份名册 / 我的身份**：一个账号可拥有多个「游戏身份」（角色名、可选绑定剑三账号 / 区服角色、拥有的多个心法）；席位绑定「身份 + 该身份下的一个心法」；同一身份在同一场约战里只能出现一次（即使选不同心法也不行，对应剑三「同一账号不同心法不能同时组队」）；身份名册展示全站身份与所属账号，身份档案可查看排班并一键复制发群；
-- **心法图鉴**：卡片网格展示心法图标、门派、说明与「几个身份拥有 / 几次约战出场」统计，支持新增与编辑；
-- **管理后台**（仅 `admin` / `super_admin` 可见）：用户管理（列表 / 搜索 / 启停 / 删除 / 重置密码 / 角色设置 / 强制下线）与身份管理（查看 / 编辑 / 归档 / 删除任意用户的身份与心法绑定）；排班、心法维护、审计日志分区在阶段 3 / 4 开放。
+- **心法图鉴**：卡片网格展示心法图标、门派、说明与「几个身份拥有 / 几次约战出场」统计，支持新增与编辑；管理员可在管理后台删除未被引用的心法（引用保护）；
+- **管理后台**（仅 `admin` / `super_admin` 可见）：用户管理（列表 / 搜索 / 启停 / 删除 / 重置密码 / 角色设置 / 强制下线）、身份管理（查看 / 编辑 / 归档 / 删除任意用户的身份与心法绑定）、排班管理（查看全站场次，强制编辑 / 调整 / 取消 / 恢复 / 锁定 / 删除任意场次并标注「管理员调整」）、心法图鉴维护（新增 / 编辑 / 删除）；审计日志分区在阶段 4 开放。
 
 **V2 相对 V1 的关键变化**
 
@@ -33,7 +34,8 @@
 | 权限校验 | 前端 + 云 RLS（匿名只读、登录可写） | 服务端路由强校验登录态、创建人 / 报名者 / 锁定规则与管理员角色 |
 | 同步频率 | 10 秒轮询（4 个并发请求） | 30 秒轮询（1 个 `/api/bootstrap` 请求）+ 聚焦刷新 |
 | 组队规则 | 同一队友同一时间不能参加两场进行中的约战 | 同一身份同一时间不能参加两场；同一身份在同一场约战里也不能出现两次（换心法也不行） |
-| 管理员治理 | 无 | 用户管理 + 任意用户身份 / 心法的查看、编辑、归档、删除（引用保护） |
+| 组队模式与席位 | 固定 3 人 3 席（队员一 / 二 / 三） | 8 种组队模式（2 / 3 / 5 / 10 / 25 人档），可自定义 2~上限人数，动态生成 2~25 个席位；10 / 25 人紧凑网格 |
+| 管理员治理 | 无 | 用户管理 + 任意用户身份治理 + 全站排班强制调整（标注「管理员调整」）+ 心法图鉴维护（引用保护） |
 
 ---
 
@@ -144,6 +146,22 @@ Restart=always
 | V1 名册映射 | 迁移脚本自动把 V1 `teammates` 逐条映射为游戏身份：有同名账号则归属该账号，否则由超级管理员代管；复制擅长心法；回填场次创建身份、席位 `identity_id` 与报名者账号 id；历史席位使用过但未标注的心法自动补入身份心法，旧排班保持可用 |
 | 顶部统计 | 「队友」统计改为「身份」：全站游戏身份数量（含已归档，按身份名册统计）；场次 / 席位仍只统计进行中的场次 |
 
+### V2 阶段 3（已完成）
+
+| 模块 | 内容 |
+|---|---|
+| 组队模式 | 8 种玩法：`22PVP模式`（固定 2 人）、`33PVP模式`、`扬刀大会`（上限 3）、`55PVP模式`、`绝境战场`（上限 5）、`10人周常副本`（上限 10）、`25人普通周常`、`25挑战周常`（上限 25）；模式定义服务端 `server/teamModes.mjs` 与前端 `src/lib/teamModes.ts` 保持一致 |
+| 自定义实际队伍人数 | 2 人模式固定 2 人；其余模式创建 / 编辑 / 复制时可自定义 2 ~ 上限人数；场次记录 `mode` 与 `team_size`，切换模式时默认按该玩法标准人数重置席位 |
+| 动态席位 | 席位数量 = 实际队伍人数，动态生成 2~25 个席位（队员一 … 队员二十五）；就位状态按 `已就位人数/队伍人数` 显示（如 `3/5 已就位`、`1/25 已就位`）；编辑缩小人数会删除多余席位，扩大人数自动补齐空席位；复制 / 删除 / 报名 / 调整 / 取消 / 锁定全部按动态席位处理 |
+| 10 / 25 人紧凑布局 | `session-card--compact` 紧凑网格：席位卡片缩小间距与图标，桌面端自动多列、移动端双列；场次表单席位超过 8 个时列表可滚动，避免卡片与弹窗过长 |
+| 顶部统计适配 | 场次 = 进行中的场次数；席位 = 进行中场次已就位席位数（按动态人数累计）；身份 = 全站游戏身份数；心法 = 图鉴数量 |
+| 管理员强制调整排班 | 管理员可编辑 / 调整、取消 / 恢复、锁定 / 解锁、删除任意用户创建的场次；管理员调整他人场次时保留原创建身份且不能更换创建人；普通用户仍不能修改他人场次（403） |
+| 「管理员调整」标注 | 管理员（非创建人）对场次执行编辑 / 取消 / 恢复 / 锁定 / 解锁后，场次写入 `admin_adjusted = true` 与 `admin_adjusted_by`；卡片与后台排班表显示「管理员调整」徽标，创建人后续编辑不会清除该历史标记 |
+| 管理后台 · 排班管理 | 新增排班管理分区：列出全站场次（含已取消），支持按创建人 / 日期 / 模式 / 备注搜索，展示模式、人数、就位情况、锁定与「管理员调整」标注，可直接调整 / 锁定 / 取消 / 恢复 / 删除 |
+| 管理后台 · 心法图鉴维护 | 新增心法图鉴维护分区：列出全部心法及拥有身份数 / 约战出场次数，支持新增、编辑、删除；被身份绑定或历史席位引用的心法禁止删除（409 引用保护） |
+| 管理员操作审计 | 管理员调整 / 取消 / 恢复 / 锁定 / 删除他人场次、新增 / 编辑 / 删除心法均写入 `audit_logs`（操作人、对象、时间、内容），阶段 4 接入后台展示 |
+| V1 / V2 数据兼容 | 迁移 `003_team_modes` 为历史场次默认补齐 `mode = '33PVP'`、`team_size = 3`（按已有席位数回填 2~25，否则回退 3）、`admin_adjusted = false`；SQLite 重建 `session_seats` 把 `seat_index` 检查约束从 1~3 放宽到 1~25 并保留原数据；`ensureSessionSeats()` 幂等补齐缺失席位行 |
+
 ### V1 历史三阶段（功能保留，已迁移到自建后端）
 
 - **第一阶段**：Vite/React 工程、数据模型、周历条、按日期分组的日程页、新建场次、多人同步。
@@ -152,8 +170,7 @@ Restart=always
 
 ### V2 后续阶段规划
 
-- **阶段 3**：2 / 3 / 5 / 10 / 25 人组队模式与自定义实际人数、动态席位（队员一…N）、10 / 25 人紧凑网格、管理员排班管理（强制调整 / 取消 / 删除并标注「管理员调整」）与心法图鉴维护（新增 / 编辑 / 删除）。
-- **阶段 4**：审计日志管理后台（筛选与展示）、回归测试、自托管 / 迁移文档完善。
+- **阶段 4**：审计日志管理后台（按操作人 / 动作 / 对象筛选与展示）、完整回归测试、自托管 / 迁移文档完善。
 
 ---
 
@@ -167,10 +184,12 @@ Restart=always
 | 查看日程 / 身份名册 / 心法 / 发起约战 / 空位报名 | ❌ 401 | ✅ | ✅ | ✅ |
 | 创建 / 编辑 / 归档 / 删除自己的游戏身份 | ❌ | ✅ | ✅ | ✅ |
 | 使用他人身份报名 / 编辑他人身份 | ❌ | ❌ 403 | 编辑 / 归档 / 删除任意身份（管理员治理）；报名仍只能用自己身份 | 同左 |
-| 编辑 / 取消 / 删除 / 锁定自己创建的场次 | ❌ | ✅ | 仅自己创建（阶段 3 开放管理员强制调整） | 同左 |
+| 编辑 / 取消 / 删除 / 锁定自己创建的场次 | ❌ | ✅ | ✅ 任意场次；调整他人场次保留原创建身份并标注「管理员调整」 | 同左 |
 | 进入管理后台 | ❌ | 不可见 / 403 | ✅ | ✅ |
 | 用户列表 / 搜索 / 启停 / 删除 / 重置密码 / 强制下线 | ❌ | ❌ | ✅（不能删自己与最后一个管理员） | ✅ |
 | 身份管理（全站身份查看 / 编辑 / 归档 / 删除） | ❌ | ❌ | ✅ | ✅ |
+| 排班管理（查看全站场次并编辑 / 调整 / 取消 / 恢复 / 锁定 / 删除任意场次） | ❌ | ❌ 403 | ✅（非自己创建的场次标注「管理员调整」并写审计） | ✅ |
+| 心法图鉴维护（新增 / 编辑 / 删除心法） | ❌ | 新增 / 编辑（沿用 V1 能力）；❌ 删除 403 | ✅（删除受引用保护） | ✅ |
 | 设置 / 取消管理员 | ❌ | ❌ | ❌ 403 | ✅ |
 
 ### 安全边界实现位置
@@ -190,6 +209,15 @@ Restart=always
 - **创建身份记录**：`sessions.creator_user_id` 决定编辑 / 取消 / 删除 / 锁定权限；`creator_identity_id` 记录创建身份并显示在「由 XX 创建」。
 - **引用保护**：身份被 `session_seats.identity_id` 或 `sessions.creator_identity_id` 引用时禁止删除并提示归档；归档身份不可用于新建 / 编辑 / 报名，历史记录照常展示。
 
+### 组队模式、动态人数与管理员调整（阶段 3）
+
+- **模式目录**：`22PVP`（固定 2 人）、`33PVP` / `YANGDAO`（上限 3）、`55PVP` / `JUEJING`（上限 5）、`DUNGEON10`（上限 10）、`RAID25_NORMAL` / `RAID25_CHALLENGE`（上限 25）；服务端 `findTeamMode()` / `clampTeamSize()` 校验模式存在性与人数区间，2 人模式强制为 2 人。
+- **动态席位**：`sessions.team_size` 决定席位数量，新建 / 编辑事务按 1..N 写入或更新 `session_seats`；编辑缩小人数时删除 `seat_index > team_size` 的多余席位；席位中文名统一由 `getSeatLabel()` 生成（队员一 … 队员二十五）。
+- **管理员强制调整**：`handleUpdateSession` / `handleDeleteSession` / `handleSetSessionStatus` / `handleSetSessionLock` 通过 `assertCreatorOrAdmin()` 允许 `admin` / `super_admin` 操作任意场次；非创建人的管理员操作写入 `admin_adjusted = 1`、`admin_adjusted_by = 管理员用户名` 并记录审计日志。管理员调整他人场次时必须保留原创建身份（`creator_identity_id` 不能更换），创建身份归属校验为「本人的身份，或管理员保留原创建身份」。
+- **普通用户边界**：普通用户修改 / 取消 / 锁定 / 删除他人场次一律 `403`；前端按钮按「创建人或管理员」显示，`App.tsx` 与 `sessionRules.canManageSession()` 在点击时再次校验。
+- **心法维护**：新增 / 编辑心法沿用 `POST /api/skills` 与 `PUT /api/skills/:id`（记录审计）；删除心法走 `DELETE /api/admin/skills/:id`，仅管理员可调用，被 `identity_skills` 或 `session_seats` 引用时返回 `409`。
+- **同身份不可同队**：阶段 3 新建 / 编辑 / 复制 / 报名 / 管理员调整全部沿用同一套同场身份唯一校验；25 人场次中同一身份重复上阵（即使换心法）同样返回 `409`。
+
 ---
 
 ## 五、目录结构
@@ -205,13 +233,15 @@ j3-scheduler/
 ├─ server/
 │  ├─ config.mjs                  # 环境变量解析与默认值
 │  ├─ http.mjs                    # HttpError / JSON 响应 / Cookie 构造
+│  ├─ teamModes.mjs               # 组队模式目录（8 种玩法 / 人数上限 / 固定人数）与席位中文名
 │  ├─ db/
 │  │  ├─ database.mjs             # SQLite(node:sqlite) / PostgreSQL(pg) 统一适配与事务
-│  │  ├─ migrate.mjs              # 迁移与初始化 CLI（schema_migrations 跟踪 + 默认管理员 + V1 数据导入 + 名册映射身份）
+│  │  ├─ migrate.mjs              # 迁移与初始化 CLI（schema_migrations 跟踪 001~003 + 默认管理员 + V1 数据导入 + 名册映射身份 + 补齐席位）
 │  │  ├─ seed-data.json           # V1 云数据库导出数据
 │  │  └─ migrations/
 │  │     ├─ 001_initial.sqlite.sql / 001_initial.postgres.sql
-│  │     └─ 002_identities.sqlite.sql / 002_identities.postgres.sql
+│  │     ├─ 002_identities.sqlite.sql / 002_identities.postgres.sql
+│  │     └─ 003_team_modes.sqlite.sql / 003_team_modes.postgres.sql
 │  ├─ auth/
 │  │  ├─ password.mjs             # bcryptjs 哈希与校验
 │  │  └─ session.mjs              # 会话创建 / 校验 / 撤销 / requireAuth / requireRole
@@ -226,9 +256,10 @@ j3-scheduler/
    ├─ lib/
    │  ├─ apiClient.ts             # 统一 fetch 封装、ApiError、401 广播、轮询间隔
    │  ├─ clipboard.ts / colorPalette.ts / dateUtils.ts / displayUtils.ts
-   │  ├─ rosterUtils.ts           # 身份档案与约战安排整理、复制文本拼接
-   │  ├─ scheduleUtils.ts         # 场次 + 席位 + 身份 + 心法解析为展示模型
-   │  └─ sessionRules.ts          # 创建人判断、同身份冲突查找、报名者资格、锁定判断
+   │  ├─ rosterUtils.ts           # 身份档案与约战安排整理、复制文本拼接（含组队模式与人数）
+   │  ├─ scheduleUtils.ts         # 场次 + 动态席位（2~25）+ 身份 + 心法解析为展示模型；10/25 人紧凑判断
+   │  ├─ sessionRules.ts          # 创建人 / 管理员判断、同身份冲突查找、报名者资格、锁定判断
+   │  └─ teamModes.ts             # 组队模式目录（与服务端一致）、人数收敛、模式分组
    ├─ types/
    │  ├─ models.ts                # 前端业务模型 + AuthUser / AdminUser / UserRole
    │  └─ database.ts              # V1 云数据库表类型（仅作历史参考，V2 后端不再依赖）
@@ -253,7 +284,7 @@ j3-scheduler/
    │  ├─ RosterPage.tsx           # 身份名册（全站身份 + 所属账号 + 档案入口）
    │  ├─ MyIdentitiesPage.tsx     # 我的身份（仅当前账号名下身份，可新增 / 编辑 / 归档 / 删除）
    │  ├─ SkillCatalogPage.tsx
-   │  └─ AdminPage.tsx            # 管理后台（用户管理 + 身份管理 + 后续分区占位）
+   │  └─ AdminPage.tsx            # 管理后台（用户管理 / 身份管理 / 排班管理 / 心法图鉴维护；审计日志阶段 4）
    └─ styles/global.css           # 全局样式与响应式
 ```
 
@@ -263,24 +294,26 @@ j3-scheduler/
 |---|---|
 | `server.mjs` | 单端口 HTTP 服务：先跑幂等迁移，再把 `/api/*` 分发到各路由，其余路径托管 `dist/`，统一把 `HttpError` 转成 JSON 状态码 |
 | `server/db/database.mjs` | 统一 `query(sql, params)` 与 `transaction(fn)`；业务 SQL 使用标准 `?` 占位符，Postgres 自动转 `$1..$n` |
-| `server/db/migrate.mjs` | 用 `schema_migrations` 跟踪并执行 001 / 002 迁移；创建默认超级管理员；空库导入 `seed-data.json`；把 V1 名册映射为默认游戏身份并回填场次 / 席位引用（Postgres 同步自增序列） |
+| `server/db/migrate.mjs` | 用 `schema_migrations` 跟踪并执行 001 / 002 / 003 迁移；创建默认超级管理员；空库导入 `seed-data.json`；把 V1 名册映射为默认游戏身份并回填场次 / 席位引用；`ensureSessionSeats()` 幂等补齐与 `team_size` 匹配的席位行（Postgres 同步自增序列） |
+| `server/teamModes.mjs` | 组队模式权威目录（8 种玩法、人数上限、是否固定人数）、`findTeamMode` / `clampTeamSize` / `getSeatLabel` |
 | `server/auth/session.mjs` | 随机 token 明文放 HttpOnly Cookie，库里只存 SHA-256 摘要；`getAuthUser` / `requireAuth` / `requireRole` / `revokeAllUserSessions` |
-| `server/routes/appRoutes.mjs` | 业务 API 与服务端业务规则：身份 CRUD / 归档 / 引用保护、创建人 / 报名者 / 锁定校验、同身份不可同队、身份心法归属、时间冲突、事务写入席位、`/api/bootstrap`、管理员删除心法（引用保护） |
+| `server/routes/appRoutes.mjs` | 业务 API 与服务端业务规则：身份 CRUD / 归档 / 引用保护、组队模式与动态席位校验、创建人或管理员强制调整与「管理员调整」标注、创建人 / 报名者 / 锁定校验、同身份不可同队、身份心法归属、时间冲突、事务写入 / 缩减席位、`/api/bootstrap`、管理员删除心法（引用保护）与关键操作审计 |
 | `server/routes/adminRoutes.mjs` | 管理员用户管理，含角色边界、最后管理员保护、密码重置与会话失效、审计记录 |
+| `src/lib/teamModes.ts` | 前端组队模式目录与人数收敛（与服务端保持一致），供表单、卡片、复制文本复用 |
 | `src/lib/apiClient.ts` | 前端统一 API 客户端，收到 401 广播事件让 App 立即回到登录墙 |
 | `src/hooks/useAuthSession.ts` | 登录态恢复（`/api/auth/me`）、登录 / 注册 / 退出 / 改密 |
 | `src/hooks/useScheduleData.ts` | 登录后单次 `/api/bootstrap` 加载 + 30 秒轮询 / 聚焦刷新，未登录完全不请求业务数据 |
 | `src/pages/LoginPage.tsx` | 登录墙：功能介绍与使用说明、登录表单、注册入口、忘记密码说明（联系管理员重置，默认密码 `74480336`，首次登录建议改密） |
-| `src/pages/AdminPage.tsx` | 管理后台：用户管理（搜索 / 启停 / 重置密码 / 角色 / 强制下线 / 删除）+ 身份管理（全站身份表格、搜索、编辑 / 归档 / 删除、引用次数） |
+| `src/pages/AdminPage.tsx` | 管理后台：用户管理（搜索 / 启停 / 重置密码 / 角色 / 强制下线 / 删除）+ 身份管理 + 排班管理（全站场次搜索、调整 / 锁定 / 取消 / 恢复 / 删除、管理员调整标注）+ 心法图鉴维护（新增 / 编辑 / 删除）；审计日志占位待阶段 4 |
 | `src/pages/MyIdentitiesPage.tsx` / `RosterPage.tsx` | 我的身份（仅本人身份可管理）与身份名册（全站身份 + 所属账号，点击打开身份档案） |
-| `src/components/schedule/SessionFormModal.tsx` / `SeatSignupModal.tsx` | 创建身份与席位身份选择；已被本队占用身份置灰；心法只列出所选身份拥有的；同身份不可同队前置校验 |
-| `src/App.tsx` | 未登录只渲染 `LoginPage`；登录后做标签页编排、强制改密、身份 CRUD 与归档、场次 / 席位协作校验、档案 / 心法弹窗流转与写后刷新 |
+| `src/components/schedule/SessionFormModal.tsx` / `SeatSignupModal.tsx` | 组队模式与自定义人数联动动态生成 2~25 个席位；创建身份与席位身份选择；已被本队占用身份置灰；心法只列出所选身份拥有的；同身份不可同队前置校验；管理员调整他人场次时锁定原创建身份 |
+| `src/App.tsx` | 未登录只渲染 `LoginPage`；登录后做标签页编排、强制改密、身份 CRUD 与归档、场次 / 席位协作与管理员强制调整校验、心法维护与删除确认、弹窗流转与写后刷新 |
 
 ---
 
 ## 六、数据表结构与关系
 
-共 10 张标准关系表；建表脚本见 `server/db/migrations/001_initial.*.sql` 与 `002_identities.*.sql`，由 `schema_migrations` 表记录已执行的迁移版本。
+共 10 张标准关系表；建表脚本见 `server/db/migrations/001_initial.*.sql` ~ `003_team_modes.*.sql`，由 `schema_migrations` 表记录已执行的迁移版本。
 
 ### 账号与权限表（V2 新增）
 
@@ -288,7 +321,7 @@ j3-scheduler/
 |---|---|---|
 | `users` | `id`, `username`(UNIQUE), `password_hash`, `role`(`user`/`admin`/`super_admin`), `is_active`, `must_change_password`, `created_at`, `updated_at`, `last_login_at` | 自建账号；密码为 bcrypt 哈希；`must_change_password` 控制首次登录 / 重置后强制改密 |
 | `auth_sessions` | `id`, `token_hash`(UNIQUE), `user_id`→`users.id`(CASCADE), `created_at`, `expires_at`, `revoked_at`, `user_agent`, `ip` | 服务端会话；只存 SHA-256 摘要，支持强制下线 |
-| `audit_logs` | `id`, `actor_id`, `actor_name`, `action`, `target_type`, `target_id`, `detail`, `created_at` | 关键操作审计（登录 / 注册 / 改密 / 重置密码 / 禁用 / 删除用户 / 角色变更 / 强制下线 / 删除心法）；阶段 4 接入后台展示 |
+| `audit_logs` | `id`, `actor_id`, `actor_name`, `action`, `target_type`, `target_id`, `detail`, `created_at` | 关键操作审计（登录 / 注册 / 改密 / 重置密码 / 禁用 / 删除用户 / 角色变更 / 强制下线 / 管理员调整 / 取消 / 恢复 / 锁定 / 删除场次 / 新增 / 编辑 / 删除心法）；阶段 4 接入后台展示 |
 
 ### 游戏身份表（V2 阶段 2 新增）
 
@@ -303,8 +336,8 @@ j3-scheduler/
 |---|---|---|
 | `skills` | `id`, `name`(UNIQUE), `icon_text`, `color`, `category`, `description`, `created_at`, `updated_at` | 心法图鉴 |
 | `teammates` / `teammate_skills` | V1 名册与擅长心法（字段保持不变） | 仅作历史归档与迁移来源；V2 阶段 2 起读写都走 `game_identities` / `identity_skills` |
-| `sessions` | `id`, `play_date`, `start_time`, `end_time`, `note`, `creator_name`, `creator_teammate_id`(历史), `creator_user_id`→`users.id`(SET NULL), `creator_identity_id`→`game_identities.id`(SET NULL), `status`(`active`/`cancelled`), `created_at`, `updated_at` | 场次；`creator_name` 为创建身份昵称快照，`creator_user_id` 决定创建人权限，`creator_identity_id` 记录创建身份 |
-| `session_seats` | `id`, `session_id`→`sessions.id`(CASCADE), `seat_index`(1~3), `identity_id`→`game_identities.id`(SET NULL), `skill_id`→`skills.id`(SET NULL), `is_locked`, `signed_up_by`, `signed_up_by_user_id`→`users.id`(SET NULL), `teammate_id`(历史), `created_at`, `updated_at` | 席位；V2 起绑定「身份 + 身份拥有的心法」，`UNIQUE(session_id, seat_index)`；同场次 `identity_id` 不得重复（服务端校验） |
+| `sessions` | `id`, `play_date`, `start_time`, `end_time`, `note`, `creator_name`, `creator_teammate_id`(历史), `creator_user_id`→`users.id`(SET NULL), `creator_identity_id`→`game_identities.id`(SET NULL), `status`(`active`/`cancelled`), `mode`（阶段 3，组队模式 key，默认 `33PVP`）, `team_size`（阶段 3，实际队伍人数 2~25，默认 3）, `admin_adjusted`（阶段 3，管理员是否强制调整过）, `admin_adjusted_by`（阶段 3，调整的管理员用户名）, `created_at`, `updated_at` | 场次；`creator_name` 为创建身份昵称快照，`creator_user_id` 决定创建人权限，`creator_identity_id` 记录创建身份（管理员调整不能更换）；`admin_adjusted` 用于卡片与后台「管理员调整」标注 |
+| `session_seats` | `id`, `session_id`→`sessions.id`(CASCADE), `seat_index`(1~25), `identity_id`→`game_identities.id`(SET NULL), `skill_id`→`skills.id`(SET NULL), `is_locked`, `signed_up_by`, `signed_up_by_user_id`→`users.id`(SET NULL), `teammate_id`(历史), `created_at`, `updated_at` | 席位；阶段 3 起 `seat_index` 检查约束由 `1~3` 放宽到 `1~25`（SQLite 迁移重建表保留数据），数量随 `sessions.team_size` 动态为 2~25 个；绑定「身份 + 身份拥有的心法」，`UNIQUE(session_id, seat_index)`；同场次 `identity_id` 不得重复（服务端校验） |
 
 ### 表关系
 
@@ -317,7 +350,7 @@ users 1 ──── N sessions（creator_user_id，创建人账号）
 game_identities 1 ──── N sessions（creator_identity_id，创建身份）
 game_identities 1 ──── N session_seats（identity_id，席位上的身份）
 skills 1 ──── N session_seats（skill_id，席位心法）
-sessions 1 ──── 3 session_seats（session_id，队员一 / 二 / 三）
+sessions 1 ──── 2~25 session_seats（session_id；数量由 sessions.mode / team_size 动态决定，队员一 … 队员N）
 V1 历史：teammates / teammate_skills → 迁移映射到 game_identities / identity_skills
 ```
 
@@ -334,8 +367,13 @@ V1 的云数据库 RLS 为「anon 只读 + authenticated 可写」，匿名可�
 1. V1 的 5 张表（队友、心法、擅长关联、场次、席位）已导出到 `server/db/seed-data.json`（`play_date` 归一为 `YYYY-MM-DD`）。
 2. 首次启动 `npm run migrate` 或 `npm start` 时，若 `skills` / `teammates` 均为空，自动按原主键导入，保持外键引用一致；PostgreSQL 下自动把自增序列推到最大值。
 3. 若目标库已有数据，导入会跳过，不覆盖现有内容。
-4. 迁移到外部 PostgreSQL（可选）：先 `npm install pg`，再设置 `DATABASE_DRIVER=postgres` 与 `DATABASE_URL`，执行 `npm run migrate` 即按 `001_initial.postgres.sql` / `002_identities.postgres.sql` 建表并导入。
+4. 迁移到外部 PostgreSQL（可选）：先 `npm install pg`，再设置 `DATABASE_DRIVER=postgres` 与 `DATABASE_URL`，执行 `npm run migrate` 即按 `001_initial.postgres.sql` ~ `003_team_modes.postgres.sql` 建表并导入。
 5. **V1 名册 → V2 游戏身份映射（阶段 2 自动执行，幂等）**：`mapLegacyRosterToIdentities()` 把每条 `teammates` 映射为一个游戏身份——若存在同名账号则归属该账号，否则由超级管理员代管；复制 `teammate_skills` 到 `identity_skills`；回填历史席位的 `identity_id`、场次的 `creator_identity_id` / `creator_user_id` 与 `signed_up_by_user_id`；历史席位用过但未标注的心法自动补入该身份心法，保证旧排班仍满足「身份拥有该心法」的新规则。重复启动不会重复创建身份。
+6. **阶段 3 数据兼容（自动执行，幂等）**：
+   - `003_team_modes` 为 `sessions` 增加 `mode` / `team_size` / `admin_adjusted` / `admin_adjusted_by`，历史场次默认 `33PVP`、`3` 人、未标注管理员调整；并按每场已有席位数（2~25）回填 `team_size`（异常时回退 3）。
+   - SQLite 无法直接修改列检查约束，`003_team_modes.sqlite.sql` 会重建 `session_seats` 表把 `seat_index` 放宽到 `1~25`，同时保留 `002` 的 `identity_id` / `signed_up_by_user_id`、主键与全部已有数据；PostgreSQL 则直接替换检查约束。
+   - `ensureSessionSeats()` 在每次启动迁移后检查所有场次，按 `team_size` 幂等补齐缺失的空席位行，保证历史数据也能按动态人数编辑与报名。
+   - 旧版本场次（固定 3 人）无需额外操作，页面与接口都会按 `team_size = 3` 正常展示与编辑。
 
 ### 从 V1 仓库代码切换到 V2
 
@@ -364,25 +402,43 @@ V1 的云数据库 RLS 为「anon 只读 + authenticated 可写」，匿名可�
 useScheduleData(enabled=true) → GET /api/bootstrap（一次取回 sessions+seats / identities / identitySkills / skills）
    │  30 秒轮询（页面隐藏时暂停）+ 聚焦刷新 + 写后 reload()
    ▼
-resolveSessions() 把 id 换成对象，计算就位人数（已取消场次也解析，用于展示「已取消」卡片）
+resolveSessions() 把 id 换成对象，按 mode / team_size 动态生成 2~25 个席位并计算就位人数
+   │（10 / 25 人场次带 session-card--compact，使用紧凑网格；已取消场次也解析，用于展示「已取消」卡片）
    │
-   ├─ TopBar：统计数字（场次 / 席位 / 身份 / 心法）+ 同步状态 + 账号菜单（改密 / 管理后台 / 退出）
+   ├─ TopBar：统计数字（场次 / 席位 / 身份 / 心法，席位按动态人数累计已就位）+ 同步状态 + 账号菜单（改密 / 管理后台 / 退出）
    ├─ TabNav：日程 / 身份名册 / 我的身份 / 心法图鉴 + （管理员可见）管理后台
-   ├─ SchedulePage → WeekStrip → 日期分组 → SessionCard → SeatCard（身份 + 心法）
+   ├─ SchedulePage → WeekStrip → 日期分组 → SessionCard（模式 / 人数 / 已就位 / 管理员调整标注）→ SeatCard（身份 + 心法）
    ├─ RosterPage（全站身份）/ MyIdentitiesPage（自己的身份）/ SkillCatalogPage
    ├─ 身份档案 IdentityProfileModal（所属账号、绑定角色、心法、排班安排可复制）
-   └─ AdminPage → 用户管理（GET/PATCH/DELETE /api/admin/users）+ 身份管理（PUT /archive / DELETE /api/identities）
+   └─ AdminPage
+         ├─ 用户管理（GET/PATCH/DELETE /api/admin/users）
+         ├─ 身份管理（PUT /archive / DELETE /api/identities）
+         ├─ 排班管理（调整 → SessionFormModal，锁定 / 取消 / 恢复 / 删除复用 App 回调）
+         └─ 心法图鉴维护（新增 / 编辑 → SkillFormModal，删除 → DELETE /api/admin/skills/:id）
 
 场次与报名关键校验
    │
-   ├─ SessionFormModal：创建身份只能选自己的身份；席位身份可跨账号选择；
+   ├─ SessionFormModal：选择组队模式（8 种）与自定义实际队伍人数（2 人模式固定 2 人），
+   │    席位随人数动态生成（队员一 … 队员N）；创建身份只能选自己的身份
+   │    （管理员调整他人场次时锁定为原创建身份，选项标注「原创建身份」）；席位身份可跨账号选择；
    │    已被本队占用的身份在下拉里置灰并提示；心法只列出所选身份拥有的；
    │    保存前校验同身份重复（换心法也不行）与同一身份时间冲突
    ├─ services/sessionService.ts → /api/sessions（POST/PUT）
-   │    服务端再次校验：身份归属 / 未归档 / 心法属于身份 / 同场次身份唯一 / 时间冲突
+   │    服务端再次校验：组队模式存在 / 人数 2~上限 / 席位数量 = 队伍人数 / 身份归属 / 未归档 /
+   │    心法属于身份 / 同场次身份唯一 / 时间冲突；管理员调整他人场次保留原创建身份
+   │    并写入 admin_adjusted + admin_adjusted_by + audit_logs
    ├─ SeatSignupModal：只列出当前账号未归档身份（已在本队其他席位则置灰），心法只列该身份拥有的
    │    报名写入 identity_id + skill_id + signed_up_by + signed_up_by_user_id
    └─ 报名者调整心法 / 取消报名：只能操作自己报名的席位（按账号 id，兼容历史昵称），且只能选该身份拥有的心法
+
+管理员强制调整 / 心法维护（阶段 3）
+   │
+   ├─ 管理员在日程卡片或 管理后台 → 排班管理 点击 调整 / 取消 / 恢复 / 锁定 / 删除
+   │    → App 回调先校验 canManageSession（创建人或管理员）→ sessionService /api/sessions/...
+   │    → 服务端 assertCreatorOrAdmin；非创建人的管理员操作置 admin_adjusted = 1、记录执行管理员用户名并写审计日志
+   ├─ 管理员调整他人场次不能更换 creator_identity_id（服务端 403 拦截，前端创建身份下拉锁定）
+   └─ 管理后台 → 心法图鉴维护：新增 / 编辑走 /api/skills（写审计）；删除走 DELETE /api/admin/skills/:id（仅管理员）
+        被 identity_skills 或 session_seats 引用时返回 409，提示先解除引用
 
 身份管理写操作
    │
@@ -408,17 +464,16 @@ resolveSessions() 把 id 换成对象，计算就位人数（已取消场次也�
 |---|---|---|
 | 注册 / 登录 / 退出 / 改密 | `users`、`auth_sessions`、`audit_logs` | `server/routes/authRoutes.mjs` |
 | 管理员禁用 / 启停 / 角色 / 重置密码 / 强制下线 / 删除用户 | `users`、`auth_sessions`、`audit_logs` | `server/routes/adminRoutes.mjs` |
-| 新建场次 | `sessions` + `session_seats` × 3（事务） | `server/routes/appRoutes.mjs` → `handleCreateSession()` |
-| 编辑 / 删除 / 取消恢复 / 锁定场次 | `sessions`、`session_seats` | `handleUpdateSession()` / `handleDeleteSession()` / `handleSetSessionStatus()` / `handleSetSessionLock()` |
+| 新建场次 | `sessions`（含 `mode`, `team_size`）+ `session_seats` × team_size（2~25，按实际队伍人数动态，事务） | `server/routes/appRoutes.mjs` → `handleCreateSession()` |
+| 编辑 / 删除 / 取消恢复 / 锁定场次 | `sessions`（含 `mode`, `team_size`, `admin_adjusted`, `admin_adjusted_by`）、`session_seats`（人数缩小会删除多余席位、扩大补齐） | `handleUpdateSession()` / `handleDeleteSession()` / `handleSetSessionStatus()` / `handleSetSessionLock()` |
+| 管理员强制调整 / 取消 / 恢复 / 锁定 / 删除他人场次 | 同上 + `sessions.admin_adjusted = 1`, `admin_adjusted_by` + `audit_logs` | 同上（`assertCreatorOrAdmin()` / `isAdminOverride()`） |
 | 空位报名 / 调整心法 / 取消报名 | `session_seats` | `handleSignUpSeat()` / `handleUpdateSignupSkill()` / `handleCancelSignup()` |
 | 新增 / 编辑自己的游戏身份 | `game_identities`、`identity_skills`（事务覆盖心法绑定） | `handleCreateIdentity()` / `handleUpdateIdentity()` |
 | 管理员编辑任意身份 | `game_identities`、`identity_skills` | `handleUpdateIdentity()`（归属或管理员校验） |
 | 归档 / 取消归档身份 | `game_identities.is_archived` | `handleArchiveIdentity()` |
 | 删除身份 | 仅未被引用的 `game_identities`（`identity_skills` 级联）；被场次引用时返回 409 提示归档 | `handleDeleteIdentity()` |
-| 新建 / 编辑场次 | `sessions`（`creator_user_id`, `creator_identity_id`, `creator_name`）+ `session_seats`（`identity_id`, `skill_id`） | `handleCreateSession()` / `handleUpdateSession()` |
-| 报名 / 调整心法 / 取消报名 | `session_seats`（`identity_id`, `skill_id`, `signed_up_by`, `signed_up_by_user_id`） | `handleSignUpSeat()` / `handleUpdateSignupSkill()` / `handleCancelSignup()` |
-| 新增 / 编辑心法 | `skills` | `handleCreateSkill()` / `handleUpdateSkill()` |
-| 管理员删除心法 | `skills`（被 `identity_skills` 或 `session_seats` 引用时禁止删除） | `handleDeleteSkill()`（`DELETE /api/admin/skills/:id`） |
+| 新增 / 编辑心法 | `skills` + `audit_logs` | `handleCreateSkill()` / `handleUpdateSkill()` |
+| 管理员删除心法 | `skills` + `audit_logs`（被 `identity_skills` 或 `session_seats` 引用时禁止删除） | `handleDeleteSkill()`（`DELETE /api/admin/skills/:id`） |
 | 关键操作审计 | `audit_logs` | `server/audit/auditLog.mjs` |
 
 ---
@@ -433,6 +488,7 @@ resolveSessions() 把 id 换成对象，计算就位人数（已取消场次也�
 | **V2 阶段 1** | `feature/v2-stage1-auth-admin` | → `main` [#4](https://github.com/chenshijiao26/j3-scheduler/pull/4) | 自建账号登录墙、角色与管理员后台、标准数据库与迁移脚本、V1 数据兼容、30 秒轮询 |
 | V2 阶段 1 部署适配 | `fix/v2-stage1-optional-pg` | → `main` [#5](https://github.com/chenshijiao26/j3-scheduler/pull/5) | PostgreSQL 驱动改为按需安装，适配单端口发布环境，已部署上线 |
 | **V2 阶段 2** | `feature/v2-stage2-identities` | → `main` [#6](https://github.com/chenshijiao26/j3-scheduler/pull/6) | 多游戏身份与身份心法绑定、同一身份不可同队强校验、身份名册 / 我的身份 / 身份档案、管理后台身份治理、引用保护与 V1 名册映射 |
+| **V2 阶段 3** | `feature/v2-stage3-modes-admin` | → `main` [#7](https://github.com/chenshijiao26/j3-scheduler/pull/7) | 8 种组队模式与自定义实际人数、2~25 动态席位、10/25 紧凑网格、管理员排班强制调整与「管理员调整」标注、心法图鉴维护、管理操作审计、V1/V2 数据兼容 |
 
 提交信息采用 Conventional Commits 规范：
 
@@ -460,22 +516,29 @@ docs: 在 README 中补充 V2 阶段 1 PR 链接
 fix: 将 PostgreSQL 驱动改为按需安装以适配单服务部署
 docs: 在 README 中补充部署适配 PR 链接
 
-# V2 阶段 2（本分支）
+# V2 阶段 2
 feat: 增加游戏身份数据模型、迁移映射与服务端同身份规则
 feat: 实现我的身份、身份名册、身份档案与同身份不可同队交互
 docs: 更新 V2 阶段 2 README 说明
 docs: 在 README 中补充 V2 阶段 2 PR 链接
+
+# V2 阶段 3（本分支）
+feat: 增加组队模式、动态席位与管理员调整的数据层与规则
+feat: 实现多组队模式动态席位与管理员排班/心法维护界面
+docs: 更新 V2 阶段 3 README 说明
+docs: 在 README 中补充 V2 阶段 3 PR 链接
 ```
 
 ---
 
 ## 十一、已知限制与后续阶段
 
-- **仍为三人固定席位**：2 / 3 / 5 / 10 / 25 人组队模式与动态人数将在阶段 3 实现（当前场次固定三席、就位统计 3/3）。
-- **管理后台分区**：阶段 2 已开放用户管理与身份管理；排班管理（强制调整 / 取消 / 删除并标注「管理员调整」）、心法图鉴维护界面在阶段 3 开放；审计日志展示在阶段 4 开放（日志已落库）。
-- **同类心法不额外校验**：当前「同身份不可同队」按身份维度限制（一个身份一场只能上阵一次）；同一账号的不同游戏身份可以在同一队里同时上阵（例如主号 + 小号），如需限制「同一账号一场只能上一个身份」可在阶段 3 增加。
-- **心法删除界面**：后端 `DELETE /api/admin/skills/:id` 已带引用保护（被身份或席位引用时 409），管理后台的删除按钮随阶段 3 心法维护界面一起提供。
-- **V1 名册映射归属**：V1 队友若没有同名账号，默认由超级管理员代管；管理员可在「管理后台 → 身份管理」编辑其资料或归档，如需重新归属到某个账号可后续在阶段 3 增加「转移身份归属」功能。
+- **管理后台分区**：阶段 3 已开放用户管理、身份管理、排班管理与心法图鉴维护；审计日志分区仍为占位，阶段 4 开放（相关日志已落库：用户 / 角色 / 密码 / 心法增删改 / 管理员调整场次）。
+- **管理员调整标注为历史标记**：一旦某场次被管理员（非创建人）调整过，「管理员调整」标记会保留；创建人后续自行编辑不会清除该标记。管理员调整他人场次必须保留原创建身份，不能把场次改到自己名下。
+- **同类心法不额外校验**：「同身份不可同队」按身份维度限制（一个身份一场只能上阵一次）；同一账号的不同游戏身份可以在同一队里同时上阵（例如主号 + 小号），如后续需要限制「同一账号一场只能上一个身份」可再增加。
+- **V1 名册映射归属**：V1 队友若没有同名账号，默认由超级管理员代管；管理员可在「管理后台 → 身份管理」编辑其资料或归档，暂未提供「转移身份归属到其他账号」的界面入口。
+- **大规模场次的席位表单**：10 / 25 人场次的座位卡片使用紧凑网格；新建 / 编辑弹窗中超过 8 个席位时列表在固定高度内滚动，仍可逐个选择身份与心法。
+- **组队模式人数**：22PVP 固定 2 人不可自定义；其余模式可在 2 ~ 上限之间自定义（例如 33PVP 可选 2 人、55PVP 可选 2~5 人）；切换模式时人数会按新玩法标准人数重置，仍可再手动调整。
 - **自助注册**：默认开启；自托管生产环境建议设 `ALLOW_REGISTRATION=false` 并按需发放账号（后台建号入口在阶段 4 补充）。
 - **实时性**：采用 30 秒轮询 + 页面聚焦刷新 + 写后主动刷新，暂未接入 SSE / WebSocket；相比 V1 的 10 秒轮询大幅降低资源消耗。
 - **已取消场次**：取消不删数据，淡色「已取消」卡片保留；统计数字、身份档案与心法出场统计只算进行中的场次。

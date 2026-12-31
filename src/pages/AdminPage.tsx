@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import { buildSkillMap, getIdentitySkills, groupSkillIdsByIdentity } from '../lib/rosterUtils'
 import type { ResolvedSession } from '../lib/scheduleUtils'
+import { getTeamModeName } from '../lib/teamModes'
 import {
   deleteAdminUser,
   forceLogoutUser,
@@ -26,6 +27,16 @@ interface AdminPageProps {
   onDeleteIdentity: (identity: GameIdentity) => void
   /** 归档 / 取消归档身份 */
   onToggleArchive: (identity: GameIdentity) => void
+  /* V2 阶段 3：管理员排班管理（回调内部已完成权限校验、二次确认与写后刷新） */
+  onEditSession: (session: ResolvedSession) => void
+  onDeleteSession: (session: ResolvedSession) => void
+  onCancelSession: (session: ResolvedSession) => void
+  onRestoreSession: (session: ResolvedSession) => void
+  onToggleLockSession: (session: ResolvedSession) => void
+  /* V2 阶段 3：心法图鉴维护 */
+  onAddSkill: () => void
+  onEditSkill: (skill: Skill) => void
+  onDeleteSkill: (skill: Skill) => void
 }
 
 type AdminSection = 'users' | 'identities' | 'sessions' | 'skills' | 'audit'
@@ -39,8 +50,8 @@ type PendingAction =
 const SECTIONS: Array<{ key: AdminSection; label: string; stage: string }> = [
   { key: 'users', label: '用户管理', stage: '' },
   { key: 'identities', label: '身份管理', stage: '' },
-  { key: 'sessions', label: '排班管理', stage: '阶段 3 开放' },
-  { key: 'skills', label: '心法图鉴维护', stage: '阶段 3 开放' },
+  { key: 'sessions', label: '排班管理', stage: '' },
+  { key: 'skills', label: '心法图鉴维护', stage: '' },
   { key: 'audit', label: '审计日志', stage: '阶段 4 开放' },
 ]
 
@@ -58,8 +69,8 @@ function formatTime(value: string | null) {
 }
 
 /**
- * 管理后台（V2 阶段 1 先落地用户管理，其余分区按阶段开放）。
- * 页面入口仅管理员可见，且后端每个 /api/admin/* 接口都会再次校验角色。
+ * 管理后台（V2 阶段 3：用户管理 / 身份管理 / 排班管理 / 心法图鉴维护；审计日志按阶段 4 开放）。
+ * 页面入口仅管理员可见，且后端每个 /api/admin/* 与管理员可用的业务接口都会再次校验角色。
  */
 export function AdminPage({
   currentUser,
@@ -71,17 +82,56 @@ export function AdminPage({
   onEditIdentity,
   onDeleteIdentity,
   onToggleArchive,
+  onEditSession,
+  onDeleteSession,
+  onCancelSession,
+  onRestoreSession,
+  onToggleLockSession,
+  onAddSkill,
+  onEditSkill,
+  onDeleteSkill,
 }: AdminPageProps) {
   const [section, setSection] = useState<AdminSection>('users')
   const [users, setUsers] = useState<AdminUser[]>([])
   const [search, setSearch] = useState('')
   const [identitySearch, setIdentitySearch] = useState('')
+  const [sessionSearch, setSessionSearch] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<PendingAction>(null)
 
   const isSuperAdmin = currentUser.role === 'super_admin'
+
+  // 心法统计：拥有该心法的身份数 + 该心法在席位上的出场次数（含已取消场次的席位占用）
+  const skillStats = useMemo(() => {
+    const ownerCounts = new Map<number, number>()
+    for (const row of identitySkills) {
+      ownerCounts.set(row.skill_id, (ownerCounts.get(row.skill_id) ?? 0) + 1)
+    }
+    const seatCounts = new Map<number, number>()
+    for (const session of sessions) {
+      for (const seat of session.seats) {
+        if (!seat.skill) continue
+        seatCounts.set(seat.skill.id, (seatCounts.get(seat.skill.id) ?? 0) + 1)
+      }
+    }
+    return { ownerCounts, seatCounts }
+  }, [identitySkills, sessions])
+
+  // 排班管理：全站场次（含已取消），支持按创建人 / 日期 / 模式搜索
+  const sessionRows = useMemo(() => {
+    const keyword = sessionSearch.trim().toLowerCase()
+    return sessions.filter((session) => {
+      if (!keyword) return true
+      return (
+        session.creator_name.toLowerCase().includes(keyword) ||
+        session.play_date.includes(keyword) ||
+        getTeamModeName(session.mode).toLowerCase().includes(keyword) ||
+        (session.note ?? '').toLowerCase().includes(keyword)
+      )
+    })
+  }, [sessions, sessionSearch])
 
   // 身份管理派生数据：身份拥有的心法 + 被场次引用次数（席位占用 + 作为创建身份）
   const skillMap = useMemo(() => buildSkillMap(skills), [skills])
@@ -186,10 +236,200 @@ export function AdminPage({
         ))}
       </div>
 
-      {section !== 'users' && section !== 'identities' && (
+      {section === 'audit' && (
         <div className="empty-panel">
-          <h3>{SECTIONS.find((item) => item.key === section)?.label}</h3>
-          <p>该分区将在 {SECTIONS.find((item) => item.key === section)?.stage} 随对应阶段一起交付。</p>
+          <h3>审计日志</h3>
+          <p>该分区将在阶段 4 开放，届时可在此按操作人 / 对象 / 时间查看登录、密码重置、角色变更、管理员调整场次等关键操作记录。</p>
+        </div>
+      )}
+
+      {section === 'sessions' && (
+        <div className="admin-panel">
+          <div className="admin-panel__toolbar">
+            <input
+              type="search"
+              className="admin-search"
+              placeholder="搜索创建人 / 日期 / 模式 / 备注…"
+              aria-label="搜索场次"
+              value={sessionSearch}
+              onChange={(event) => setSessionSearch(event.target.value)}
+            />
+            <span className="admin-panel__count">共 {sessionRows.length} 场约战</span>
+          </div>
+
+          {sessionRows.length === 0 ? (
+            <div className="admin-loading">没有匹配的场次</div>
+          ) : (
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>日期 / 时间</th>
+                    <th>组队模式</th>
+                    <th>创建人</th>
+                    <th>就位情况</th>
+                    <th>状态 / 标注</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sessionRows.map((session) => {
+                    const isCancelled = session.status === 'cancelled'
+                    const isFull = session.readyCount === session.team_size
+                    const isLocked = session.seats.length > 0 && session.seats.every((seat) => seat.isLocked)
+                    return (
+                      <tr key={session.id}>
+                        <td>
+                          <strong>{session.play_date}</strong>
+                          <div className="admin-table__sub">
+                            {session.start_time}-{session.end_time}
+                          </div>
+                        </td>
+                        <td>
+                          {getTeamModeName(session.mode)}
+                          <div className="admin-table__sub">{session.team_size} 人</div>
+                        </td>
+                        <td>
+                          {session.creator_name}
+                          {session.note && <div className="admin-table__sub">备注：{session.note}</div>}
+                        </td>
+                        <td>
+                          {isCancelled ? '—' : `${session.readyCount}/${session.team_size}`}
+                          {!isCancelled && isFull && <span className="admin-tag admin-tag--ok">已满</span>}
+                        </td>
+                        <td>
+                          <span className={`status-pill ${isCancelled ? 'status-pill--off' : 'status-pill--ok'}`}>
+                            {isCancelled ? '已取消' : '进行中'}
+                          </span>
+                          {isLocked && <span className="admin-tag admin-tag--warn">已锁定</span>}
+                          {session.admin_adjusted && (
+                            <span
+                              className="admin-tag admin-tag--admin"
+                              title={`管理员${session.admin_adjusted_by ? ` ${session.admin_adjusted_by} ` : ''}调整过`}
+                            >
+                              管理员调整
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <div className="admin-actions">
+                            <button
+                              type="button"
+                              className="btn btn--soft btn--sm"
+                              onClick={() => onEditSession(session)}
+                            >
+                              {isCancelled ? '查看 / 调整' : '调整'}
+                            </button>
+                            {!isCancelled && (
+                              <button
+                                type="button"
+                                className="btn btn--ghost btn--sm"
+                                onClick={() => onToggleLockSession(session)}
+                              >
+                                {isLocked ? '解除锁定' : '锁定'}
+                              </button>
+                            )}
+                            {isCancelled ? (
+                              <button
+                                type="button"
+                                className="btn btn--ghost btn--sm"
+                                onClick={() => onRestoreSession(session)}
+                              >
+                                恢复
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn--ghost btn--sm"
+                                onClick={() => onCancelSession(session)}
+                              >
+                                取消
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn btn--ghost btn--sm btn--danger-text"
+                              onClick={() => onDeleteSession(session)}
+                            >
+                              删除
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <p className="admin-panel__hint">
+            管理员可查看全站场次并强制编辑 / 调整 / 取消 / 恢复 / 锁定 / 删除任意场次；对非自己创建的场次操作时，场次会自动标注「管理员调整」并记入审计日志，原创建身份保持不变。
+          </p>
+        </div>
+      )}
+
+      {section === 'skills' && (
+        <div className="admin-panel">
+          <div className="admin-panel__toolbar">
+            <span className="admin-panel__count">共 {skills.length} 个心法</span>
+            <button type="button" className="btn btn--soft btn--sm" onClick={onAddSkill}>
+              ＋ 新增心法
+            </button>
+          </div>
+
+          {skills.length === 0 ? (
+            <div className="admin-loading">图鉴里还没有心法</div>
+          ) : (
+            <div className="admin-table-wrap">
+              <table className="admin-table">
+                <thead>
+                  <tr>
+                    <th>心法</th>
+                    <th>门派</th>
+                    <th>说明</th>
+                    <th>拥有身份</th>
+                    <th>约战出场</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {skills.map((skill) => (
+                    <tr key={skill.id}>
+                      <td>
+                        <span className="skill-tag">
+                          <i style={{ background: skill.color }} aria-hidden="true" />
+                          {skill.name}
+                        </span>
+                      </td>
+                      <td>{skill.category || '未分类'}</td>
+                      <td>{skill.description || '—'}</td>
+                      <td>{skillStats.ownerCounts.get(skill.id) ?? 0}</td>
+                      <td>{skillStats.seatCounts.get(skill.id) ?? 0}</td>
+                      <td>
+                        <div className="admin-actions">
+                          <button type="button" className="btn btn--soft btn--sm" onClick={() => onEditSkill(skill)}>
+                            编辑
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm btn--danger-text"
+                            onClick={() => onDeleteSkill(skill)}
+                          >
+                            删除
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <p className="admin-panel__hint">
+            管理员可新增 / 编辑 / 删除心法；被身份绑定或被历史场次席位引用的心法受引用保护，不能直接删除，避免排班数据损坏。
+          </p>
         </div>
       )}
 

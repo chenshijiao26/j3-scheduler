@@ -7,9 +7,19 @@ export function getInitial(nickname: string): string {
   return Array.from(trimmed)[0].toUpperCase()
 }
 
-/** 席位名称：1 → 队员一，2 → 队员二，3 → 队员三 */
+const CN_DIGITS = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九']
+const CN_TENS = ['', '十', '二十', '三十']
+
+/**
+ * 席位名称（V2 阶段 3 支持动态人数）：
+ * 1 → 队员一，2 → 队员二 … 10 → 队员十，11 → 队员十一 … 25 → 队员二十五。
+ */
 export function getSeatLabel(seatIndex: number): string {
-  return ['队员一', '队员二', '队员三'][seatIndex - 1] ?? `队员${seatIndex}`
+  if (!Number.isInteger(seatIndex) || seatIndex < 1 || seatIndex > 99) return `队员${seatIndex}`
+  if (seatIndex <= 10) return `队员${seatIndex === 10 ? '十' : CN_DIGITS[seatIndex]}`
+  const tens = Math.floor(seatIndex / 10)
+  const ones = seatIndex % 10
+  return `队员${CN_TENS[tens]}${ones === 0 ? '' : CN_DIGITS[ones]}`
 }
 
 /** 心法图标里的文字，缺省取名称前两个字 */

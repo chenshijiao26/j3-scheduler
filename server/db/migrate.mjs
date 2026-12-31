@@ -3,7 +3,7 @@
  *
  * 幂等执行流程：
  *  1. 建 schema_migrations 记录已执行迁移；老库（已有 users 表但无记录）自动视为 001 已执行；
- *  2. 按顺序执行未执行的 SQL 迁移（001_initial / 002_identities）；
+ *  2. 按顺序执行未执行的 SQL 迁移（001_initial / 002_identities / 003_team_modes）；
  *  3. 若默认超级管理员不存在，则按环境变量创建（首次登录强制改密）；
  *  4. 若业务表为空，则导入 V1 导出的现有排班数据，保证升级不丢数据；
  *  5. V1 名册兼容：把 teammates 逐条映射为对应账号（或超级管理员代管）的默认游戏身份，
@@ -58,6 +58,7 @@ async function applyMigrations(driver) {
   const migrations = [
     { version: '001_initial', file: `migrations/001_initial.${suffix}.sql` },
     { version: '002_identities', file: `migrations/002_identities.${suffix}.sql` },
+    { version: '003_team_modes', file: `migrations/003_team_modes.${suffix}.sql` },
   ]
   for (const migration of migrations) {
     if (applied.has(migration.version)) continue
@@ -232,13 +233,39 @@ export async function mapLegacyRosterToIdentities() {
   return mapped
 }
 
+/**
+ * V2 阶段 3 兼容：确保每场约战都有与 team_size 匹配的 1..N 席位行（幂等）。
+ * 历史场次可能因为手动改库或旧数据缺少席位行，这里补齐为空席位，保证报名 / 编辑按动态人数正常工作。
+ */
+export async function ensureSessionSeats() {
+  const sessions = await query('SELECT id, team_size FROM sessions ORDER BY id')
+  let inserted = 0
+  for (const session of sessions) {
+    const teamSize = Math.min(25, Math.max(2, Number(session.team_size) || 3))
+    const existingRows = await query('SELECT seat_index FROM session_seats WHERE session_id = ?', [session.id])
+    const existing = new Set(existingRows.map((row) => Number(row.seat_index)))
+    const now = new Date().toISOString()
+    for (let seatIndex = 1; seatIndex <= teamSize; seatIndex += 1) {
+      if (existing.has(seatIndex)) continue
+      await query(
+        `INSERT INTO session_seats (session_id, seat_index, teammate_id, identity_id, skill_id, is_locked, signed_up_by, signed_up_by_user_id, created_at, updated_at)
+         VALUES (?, ?, NULL, NULL, NULL, 0, NULL, NULL, ?, ?)`,
+        [session.id, seatIndex, now, now],
+      )
+      inserted += 1
+    }
+  }
+  return inserted
+}
+
 export async function runMigrations() {
   const driver = await initDatabase()
   await applyMigrations(driver)
   const createdAdmin = await ensureDefaultAdmin()
   const imported = await importV1Seed()
   const mappedIdentities = await mapLegacyRosterToIdentities()
-  return { driver, createdAdmin, imported, mappedIdentities }
+  const normalizedSeats = await ensureSessionSeats()
+  return { driver, createdAdmin, imported, mappedIdentities, normalizedSeats }
 }
 
 // 直接以 CLI 方式运行时执行并打印结果
@@ -246,7 +273,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   runMigrations()
     .then((result) => {
       console.log(
-        `[migrate] driver=${result.driver} 默认管理员新建=${result.createdAdmin} V1数据导入=${result.imported} 身份映射=${result.mappedIdentities}`,
+        `[migrate] driver=${result.driver} 默认管理员新建=${result.createdAdmin} V1数据导入=${result.imported} 身份映射=${result.mappedIdentities} 补齐席位=${result.normalizedSeats}`,
       )
     })
     .catch((error) => {

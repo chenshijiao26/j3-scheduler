@@ -1,9 +1,11 @@
 import { formatMonthDay, parseDateKey } from './dateUtils'
 import type { ResolvedSeat, ResolvedSession } from './scheduleUtils'
+import type { UserRole } from '../types/models'
 
 /**
  * 协作规则（业务层权限 + 席位冲突校验）：
  *  - 创建人按账号 id 判断（兼容历史数据按 creator_name 昵称判断）；
+ *  - 创建人负责编辑 / 取消 / 删除 / 锁定自己的场次；管理员（admin / super_admin）可强制调整任意场次；
  *  - 同一身份同一时间段不能出现在两场进行中的约战里；
  *  - 同一场约战内同一身份只能出现一次（即使选不同心法也不行）→ 对应剑三同账号不同心法不能同时组队；
  *  - 报名者本人（按账号 id，兼容历史昵称）才能调整 / 取消自己报名的席位。
@@ -17,6 +19,24 @@ export function isSessionCreator(
 ): boolean {
   if (session.creator_user_id != null) return userId != null && session.creator_user_id === userId
   return Boolean(username && session.creator_name === username)
+}
+
+/** 是否管理员角色 */
+export function isAdminRole(role: UserRole | null | undefined): boolean {
+  return role === 'admin' || role === 'super_admin'
+}
+
+/**
+ * 是否可以管理（编辑 / 取消 / 锁定 / 删除）这场约战：
+ * 创建人本人，或管理员（管理员对他人场次的操作会被服务端标注「管理员调整」）。
+ */
+export function canManageSession(
+  session: Pick<ResolvedSession, 'creator_user_id' | 'creator_name'>,
+  userId: number | null,
+  username: string | null,
+  role: UserRole | null | undefined,
+): boolean {
+  return isSessionCreator(session, userId, username) || isAdminRole(role)
 }
 
 /**
@@ -66,7 +86,7 @@ export function canSignerManageSeat(seat: ResolvedSeat, userId: number | null, u
   return Boolean(isSeatSignedUpByUser(seat, userId, username) && !seat.isLocked)
 }
 
-/** 这场约战是否已由创建人锁定排班（三个席位都已锁定） */
+/** 这场约战是否已由创建人锁定排班（全部席位都已锁定，按实际队伍人数动态判断） */
 export function isSessionLocked(session: ResolvedSession): boolean {
   return session.seats.length > 0 && session.seats.every((seat) => seat.isLocked)
 }

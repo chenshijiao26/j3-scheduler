@@ -4,7 +4,7 @@ import { isSeatReady } from '../../lib/scheduleUtils'
 import { isSeatSignedUpByUser } from '../../lib/sessionRules'
 
 interface SeatCardProps {
-  /** 队员一 / 队员二 / 队员三 */
+  /** 队员一 … 队员N（按场次实际队伍人数动态生成） */
   label: string
   seat: ResolvedSeat
   /** 所属场次状态：已取消的场次不再允许报名 / 调整 */

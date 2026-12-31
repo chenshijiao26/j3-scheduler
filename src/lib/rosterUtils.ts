@@ -1,6 +1,7 @@
 import { WEEKDAY_FULL, WEEKDAY_SHORT, formatMonthDay, parseDateKey } from './dateUtils'
 import { getSeatLabel } from './displayUtils'
 import type { ResolvedSession } from './scheduleUtils'
+import { getTeamModeName } from './teamModes'
 import type { GameIdentity, IdentitySkill, Skill } from '../types/models'
 
 /** 把「身份 ↔ 拥有心法」关联行按身份归并：identity_id → skill_id 列表 */
@@ -73,12 +74,13 @@ export function formatSessionDateLabel(playDate: string): string {
 }
 
 /**
- * 把一场约战拼成一行可复制的纯文本，用于微信群接龙 / 转发：
- * 【剑三约战】12月31日 周三 19:00-21:00｜队员一：青衫酌酒（离经易道）｜队员二：虚位以待｜队员三：虚位以待｜备注：固定队上分｜由 青衫酌酒 创建
+ * 把一场约战拼成一行可复制的纯文本，用于微信群接龙 / 转发（席位按实际队伍人数动态拼接）：
+ * 【剑三约战】12月31日 周三 19:00-21:00（33PVP模式 · 3人）｜队员一：青衫酌酒（离经易道）｜队员二：虚位以待｜…｜备注：固定队上分｜由 青衫酌酒 创建
  */
 export function formatSessionCopyText(session: ResolvedSession): string {
   const date = parseDateKey(session.play_date)
-  const head = `【剑三约战】${formatMonthDay(date)} ${WEEKDAY_SHORT[date.getDay()]} ${session.start_time}-${session.end_time}`
+  const modeText = getTeamModeName(session.mode)
+  const head = `【剑三约战】${formatMonthDay(date)} ${WEEKDAY_SHORT[date.getDay()]} ${session.start_time}-${session.end_time}（${modeText} · ${session.team_size}人）`
 
   const seatTexts = session.seats.map((seat) => {
     const label = getSeatLabel(seat.seatIndex)

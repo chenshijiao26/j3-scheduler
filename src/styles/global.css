@@ -3322,3 +3322,174 @@ p {
     flex-wrap: wrap;
   }
 }
+
+/* ==========================================================================
+   V2 阶段 3：组队模式 / 动态席位 / 紧凑网格 / 管理员调整标注
+   ========================================================================== */
+
+/* 组队模式标签（卡片左侧时间栏） */
+.mode-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.status-pill--admin {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+/* 多席位场次（4~9 人）：自适应网格排布，避免一行挤太多或留大片空白 */
+.session-card__seats--multi {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+/* 大规模场次（10 人 / 25 人）：紧凑网格 + 更小的席位卡片，避免卡片过长 */
+.session-card--compact {
+  padding: 14px 18px 12px;
+}
+
+.session-card__seats--compact {
+  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  gap: 7px;
+}
+
+.session-card--compact .seat-card {
+  min-height: 54px;
+  padding: 6px 8px 7px;
+  border-radius: 10px;
+}
+
+.session-card--compact .seat-card__label {
+  top: 5px;
+  right: 7px;
+  font-size: 9.5px;
+}
+
+.session-card--compact .seat-card__body {
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.session-card--compact .seat-card__icon {
+  width: 28px;
+  height: 28px;
+  font-size: 10px;
+}
+
+.session-card--compact .seat-card__name-row {
+  gap: 4px;
+  padding-right: 58px;
+}
+
+.session-card--compact .seat-card__name {
+  font-size: 12.5px;
+}
+
+.session-card--compact .seat-card__skill {
+  font-size: 11px;
+}
+
+.session-card--compact .seat-card__tag {
+  top: 5px;
+  left: 7px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.session-card--compact .seat-card__empty {
+  gap: 5px;
+  margin-top: 14px;
+  font-size: 11px;
+}
+
+.session-card--compact .seat-card__plus {
+  width: 20px;
+  height: 20px;
+  font-size: 13px;
+}
+
+.session-card--compact .seat-card__actions {
+  gap: 4px;
+  margin-top: 4px;
+  padding-left: 0;
+}
+
+.session-card--compact .seat-card__actions .btn--sm {
+  height: 24px;
+  padding: 0 6px;
+  font-size: 10.5px;
+}
+
+.session-card--compact .seat-card__locked-hint {
+  margin: 4px 0 0;
+  font-size: 10px;
+}
+
+/* 多席位 / 大规模场次里席位名较长（队员十一 … 队员二十五），给右上角序号留出空间 */
+.session-card__seats--multi .seat-card__name-row {
+  padding-right: 58px;
+}
+
+/* 场次表单：人物较多的席位列表可滚动，避免弹窗过长 */
+.seat-form-list--scroll {
+  max-height: 340px;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-gutter: stable;
+}
+
+/* 席位行序号列加宽，容纳「队员二十五」 */
+.seat-form-row {
+  grid-template-columns: 68px minmax(0, 1fr) minmax(0, 1fr) 30px;
+}
+
+/* 管理后台：排班 / 心法维护表格 */
+.admin-table__sub {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.admin-tag--ok {
+  background: var(--success-soft);
+  color: var(--success-strong);
+}
+
+.admin-tag--admin {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+@media (max-width: 760px) {
+  /* 覆盖前面桌面端的多列网格：移动端多席位单列、大规模场次双列紧凑排布 */
+  .session-card__seats--multi {
+    grid-template-columns: 1fr;
+  }
+
+  .session-card__seats--compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .session-card--compact {
+    padding: 12px 12px 10px;
+  }
+
+  .seat-form-row {
+    grid-template-columns: 58px minmax(0, 1fr) minmax(0, 1fr) 28px;
+  }
+
+  .admin-table__sub {
+    white-space: normal;
+  }
+}
