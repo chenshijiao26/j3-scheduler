@@ -137,7 +137,7 @@ docker compose logs -f
 npm install pg
 export DATABASE_DRIVER=postgres
 export DATABASE_URL=postgres://j3:strongpass@127.0.0.1:5432/j3
-npm run migrate     # 按 001_initial.postgres.sql ~ 004_audit_indexes.postgres.sql 建表并初始化
+npm run migrate     # 按 001_initial.postgres.sql ~ 005_skill_catalog.postgres.sql 建表并初始化
 npm run build
 node server.mjs
 ```
@@ -162,11 +162,13 @@ node server.mjs
 | `002_identities` | `002_identities.{sqlite,postgres}.sql` | `game_identities`、`identity_skills`；`sessions` 增加 `creator_user_id`、`creator_identity_id`；`session_seats` 增加 `identity_id`、`signed_up_by_user_id` |
 | `003_team_modes` | `003_team_modes.{sqlite,postgres}.sql` | `sessions` 增加 `mode`、`team_size`、`admin_adjusted`、`admin_adjusted_by` 并回填历史场次；SQLite 重建 `session_seats` 把 `seat_index` 约束从 1~3 放宽到 1~25 |
 | `004_audit_indexes` | `004_audit_indexes.{sqlite,postgres}.sql` | 审计日志按 `action`、`actor_id`、`(target_type, target_id)` 的查询索引 |
+| `005_skill_catalog` | `005_skill_catalog.{sqlite,postgres}.sql` | `skills` 增加 `sect`（门派 / 流派）与 `role_tag`（定位：输出 / 奶 / T）及门派索引 |
 
-迁移后还会执行两个幂等的数据整理步骤：
+迁移后还会执行三个幂等的数据整理步骤：
 
 1. `mapLegacyRosterToIdentities()`：把 V1 名册 `teammates` 映射为 `game_identities`（有同名账号归属该账号，否则由超级管理员代管），复制擅长心法到 `identity_skills`，回填历史场次与席位的身份引用；
-2. `ensureSessionSeats()`：按 `sessions.team_size` 为每场补齐缺失的空席位行。
+2. `ensureSessionSeats()`：按 `sessions.team_size` 为每场补齐缺失的空席位行；
+3. `syncSkillCatalog()`：按 `server/skillCatalog.mjs` 标准目录补全 19 门派 + 无相楼流派共 32 个心法——缺失的插入、历史门派别名规范化（凌雪阁 → 凌雪、北天药宗 → 药宗、万灵山庄 → 万灵）、旧名「山海源流」原地改名为「山海心诀」（保留 `id` 与全部历史引用）；只修复缺失或历史遗留字段，重复执行结果不变（输出 `新增=0 更新=0 改名=0`），不覆盖管理员编辑过的内容。
 
 ### 升级现有 V2 数据库
 

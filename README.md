@@ -1,10 +1,10 @@
-# 剑三竞技场·群友接打日程（V2）
+# 剑三竞技场·群友接打日程（V2.1）
 
 > 多玩法开团 · 群友实时协作 —— 面向剑三（剑网 3）竞技场 / 副本 / 战场固定队与群友小队的约战排班 Web App。
 
 - **GitHub 仓库**：<https://github.com/chenshijiao26/j3-scheduler>
 - **技术栈**：React 19 + TypeScript + Vite + Node.js 22（原生 HTTP）+ SQLite（默认）/ PostgreSQL（可选）；密码哈希 bcryptjs
-- **当前进度**：**V2 阶段 4 已完成（V2 四个阶段全部交付）**（阶段 1：自建账号登录墙、角色与管理员后台、标准数据库迁移；阶段 2：多游戏身份、身份心法绑定、同一身份不可同队强校验、身份名册 / 我的身份、管理后台身份治理；阶段 3：2/3/5/10/25 人组队模式与动态席位、10/25 人紧凑网格、管理员排班强制调整与「管理员调整」标注、心法图鉴维护、V1 数据兼容；阶段 4：审计日志管理后台、API 回归测试、自托管与迁移文档）
+- **当前进度**：**V2.1 分两阶段交付中 —— 阶段 1（心法图鉴补全与规范化）已完成，阶段 2（用户 → 剑网三账号 → 角色 与互斥校验）待确认后实施**。V2 四个阶段已全部交付并上线（阶段 1：自建账号登录墙、角色与管理员后台、标准数据库迁移；阶段 2：多游戏身份、身份心法绑定、同一身份不可同队强校验、身份名册 / 我的身份、管理后台身份治理；阶段 3：2/3/5/10/25 人组队模式与动态席位、10/25 人紧凑网格、管理员排班强制调整与「管理员调整」标注、心法图鉴维护、V1 数据兼容；阶段 4：审计日志管理后台、API 回归测试、自托管与迁移文档）
 - **自托管 / 迁移文档**：[`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md)（环境变量、SQLite / PostgreSQL、systemd / Docker / Nginx、备份恢复、升级迁移与排障）
 - **V1 历史**：V1 的三个阶段（WorkBuddy 云服务版本）已合并进 `main`，提交与 PR 记录见第十节；V2 已彻底移除 WorkBuddy 登录与云 SDK 依赖
 
@@ -20,7 +20,7 @@
 - **日程页**：按日期分组展示约战卡片、组队模式与队伍人数、时间段、就位状态（如 `3/5 已就位`）、按实际人数动态生成的席位（队员一 … 队员N，心法图标 + 游戏身份昵称 + 心法名 + 就位绿点）、创建身份与备注；10 / 25 人场次使用紧凑网格避免卡片过长；创建人可编辑 / 复制 / 取消 / 恢复 / 锁定 / 删除自己创建的场次，管理员可强制调整任意场次并标注「管理员调整」；
 - **组队模式**：22PVP模式（固定 2 人）、33PVP模式 / 扬刀大会（上限 3）、55PVP模式 / 绝境战场（上限 5）、10人周常副本（上限 10）、25人普通周常 / 25挑战周常（上限 25）；除 2 人模式外创建时可自定义实际队伍人数（2 ~ 上限），席位按实际人数动态生成；
 - **身份名册 / 我的身份**：一个账号可拥有多个「游戏身份」（角色名、可选绑定剑三账号 / 区服角色、拥有的多个心法）；席位绑定「身份 + 该身份下的一个心法」；同一身份在同一场约战里只能出现一次（即使选不同心法也不行，对应剑三「同一账号不同心法不能同时组队」）；身份名册展示全站身份与所属账号，身份档案可查看排班并一键复制发群；
-- **心法图鉴**：卡片网格展示心法图标、门派、说明与「几个身份拥有 / 几次约战出场」统计，支持新增与编辑；管理员可在管理后台删除未被引用的心法（引用保护）；
+- **心法图鉴（V2.1 阶段 1）**：完整收录 19 个门派 + 1 个流派（无相楼）共 32 个心法（含唐门 2、明教 2、衍天 1、无相楼 1 等补齐项）；每个心法带「门派 / 流派」与「定位标签（输出 / 奶 / T）」；图鉴页按门派分组展示，支持按名称 / 门派 / 定位搜索与定位筛选；心法选择器（身份绑定、报名调整）同样按门派分组并支持搜索；新补全心法沿用圆形文字图标占位（1~2 字 + 配色），可在「编辑心法」中替换图标文字与颜色；管理员可在管理后台删除未被引用的心法（引用保护）；
 - **管理后台**（仅 `admin` / `super_admin` 可见）：用户管理（列表 / 搜索 / 启停 / 删除 / 重置密码 / 角色设置 / 强制下线）、身份管理（查看 / 编辑 / 归档 / 删除任意用户的身份与心法绑定）、排班管理（查看全站场次，强制编辑 / 调整 / 取消 / 恢复 / 锁定 / 删除任意场次并标注「管理员调整」）、心法图鉴维护（新增 / 编辑 / 删除）、审计日志（按业务分类 / 关键词 / 日期范围筛选并分页查看操作人、动作、对象、时间与内容）。
 
 **V2 相对 V1 的关键变化**
@@ -74,7 +74,7 @@ npm install
 npm start            # 先 vite build，再 node server.mjs，监听 $PORT（默认 3000）
 ```
 
-`server.mjs` 启动时自动执行幂等迁移：建表（001 ~ 004）→ 创建默认超级管理员 → 若业务表为空则导入 V1 导出数据 → 映射 V1 名册为游戏身份 → 按队伍人数补齐席位。单端口同时提供 API 与前端静态资源，可直接放在 Nginx / Caddy 反向代理后。
+`server.mjs` 启动时自动执行幂等迁移：建表（001 ~ 005）→ 创建默认超级管理员 → 若业务表为空则导入 V1 导出数据 → 映射 V1 名册为游戏身份 → 按队伍人数补齐席位 → 按标准目录补全并规范 32 个心法（门派 / 定位标签，旧名原地改名保留引用）。单端口同时提供 API 与前端静态资源，可直接放在 Nginx / Caddy 反向代理后。
 
 仓库同时提供 [`Dockerfile`](Dockerfile)、[`docker-compose.yml`](docker-compose.yml)、systemd 单元 [`deploy/j3-scheduler.service`](deploy/j3-scheduler.service)、Nginx HTTPS 示例 [`deploy/nginx.conf.example`](deploy/nginx.conf.example)；完整的自托管、PostgreSQL、备份恢复与升级迁移步骤见 [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md)。
 
@@ -181,9 +181,22 @@ Restart=always
 - **第二阶段**：队友名册卡片与增删改、擅长心法多选、队友档案弹窗（统计与约战安排一键复制）、心法图鉴与新增 / 编辑。
 - **第三阶段**：创建人权限（编辑 / 删除 / 取消 / 恢复 / 锁定）、复制场次、空席位报名与绑定心法、报名者调整 / 取消、同队友时间冲突校验、已取消场次保留展示。
 
+### V2.1 阶段 1（已完成）：心法图鉴补全与规范化
+
+| 模块 | 内容 |
+|---|---|
+| 32 个标准心法目录 | 新增 `server/skillCatalog.mjs` / `src/lib/skillCatalog.ts`：19 个门派（七秀、万花、少林、纯阳、天策、藏剑、五毒、唐门、丐帮、明教、苍云、长歌、霸刀、蓬莱、凌雪、衍天、药宗、刀宗、万灵）+ 1 个流派（无相楼），共 32 个心法；每个心法包含名称、门派、定位标签（输出 / 奶 / T）、图标文字占位、主色与说明；补齐唐门「惊羽诀 / 天罗诡道」、明教「焚影圣诀 / 明尊琉璃体」、衍天「太玄经」、无相楼「幽罗引」6 个缺失心法，其余 26 个沿用原 id 与图标配色 |
+| 门派与定位字段 | 迁移 `005_skill_catalog` 为 `skills` 表新增 `sect`（门派 / 流派）与 `role_tag`（`输出` / `奶` / `T`）并建索引；旧 `category` 列保留并同步写入门派名，兼容历史查询；统计：输出 23、奶 5、T 4 |
+| 幂等补全迁移 | `syncSkillCatalog()` 随启动 / `npm run migrate` 自动执行：缺失心法按标准目录插入；旧门派名（凌雪阁→凌雪、北天药宗→药宗、万灵山庄→万灵）规范化；旧心法「山海源流」原地改名为「山海心诀」并保留 `id = 24` 与全部席位 / 身份引用；只修复缺失或历史遗留字段，不覆盖管理员之后主动编辑的内容；重复执行输出 `新增=0 更新=0 改名=0` |
+| 心法图鉴页 | 按 20 个门派 / 流派分组展示（无相楼带「流派」标记），每个分组头部显示门派、心法数与定位统计；心法卡片展示图标、名称、门派、定位标签（输出 / 奶 / T）、说明与拥有 / 出场统计；顶部支持关键词搜索（名称 / 门派 / 定位 / 说明）与「全部 / 输出 / 奶 / T」筛选，空结果提供清空筛选 |
+| 心法选择器 | 新增 `SkillPicker` 组件：按门派分组、支持搜索、显示定位标签；用于身份表单（多选）与座位报名 / 调整心法弹窗（单选）；场次席位心法下拉也按门派 `<optgroup>` 分组 |
+| 心法表单与管理后台 | 新增 / 编辑心法必选「所属门派 / 流派」（标准 20 个 + 已有自定义门派）与「定位标签（输出 / 奶 / T）」；服务端校验必填、定位合法与重名（409）；管理后台心法表新增「定位」列 |
+| 测试与文档 | `tests/api-regression.mjs` 更新为 123 项断言：32 心法 / 20 门派 / 定位统计 / 山海心诀改名与引用保护 / 新字段校验 / 重复迁移幂等；同步更新 README 与 `docs/SELF_HOSTING.md` 迁移说明（001~005） |
+
 ### V2 后续规划（可选增强）
 
-- V2 四个阶段已全部交付；可选增强方向：SSE / WebSocket 实时推送替代轮询、管理员后台建号入口、游戏身份归属转移、审计日志导出与保留策略。
+- V2.1 阶段 2：数据层级改为「用户 → 剑网三账号 → 角色」，同账号同队互斥与同时间段跨场次互斥、角色选择器按用户 → 账号 → 角色分组搜索、名册 / 档案与删除保护随角色模型调整（待阶段 1 确认后实施）；
+- 其他可选增强方向：SSE / WebSocket 实时推送替代轮询、管理员后台建号入口、审计日志导出与保留策略。
 
 ---
 
@@ -258,21 +271,23 @@ j3-scheduler/
 ├─ docs/
 │  └─ SELF_HOSTING.md             # 自托管、PostgreSQL、备份恢复、升级 / V1 迁移与排障指南
 ├─ tests/
-│  └─ api-regression.mjs          # 后端 API 回归测试（自启临时 SQLite 与临时端口，零外部依赖）
+│  └─ api-regression.mjs          # 后端 API 回归测试（自启临时 SQLite 与临时端口，零外部依赖，123 项断言）
 ├─ server.mjs                     # HTTP 服务入口：幂等迁移 + /api/* 路由 + 托管 dist/
 ├─ server/
 │  ├─ config.mjs                  # 环境变量解析与默认值
 │  ├─ http.mjs                    # HttpError / JSON 响应 / Cookie 构造
 │  ├─ teamModes.mjs               # 组队模式目录（8 种玩法 / 人数上限 / 固定人数）与席位中文名
+│  ├─ skillCatalog.mjs            # 心法标准目录（19 门派 + 无相楼流派、32 心法、定位标签、旧名别名）
 │  ├─ db/
 │  │  ├─ database.mjs             # SQLite(node:sqlite) / PostgreSQL(pg) 统一适配与事务
-│  │  ├─ migrate.mjs              # 迁移与初始化 CLI（schema_migrations 跟踪 001~004 + 默认管理员 + V1 数据导入 + 名册映射身份 + 补齐席位）
+│  │  ├─ migrate.mjs              # 迁移与初始化 CLI（schema_migrations 跟踪 001~005 + 默认管理员 + V1 数据导入 + 名册映射身份 + 补齐席位 + 心法目录幂等补全）
 │  │  ├─ seed-data.json           # V1 云数据库导出数据
 │  │  └─ migrations/
 │  │     ├─ 001_initial.sqlite.sql / 001_initial.postgres.sql
 │  │     ├─ 002_identities.sqlite.sql / 002_identities.postgres.sql
 │  │     ├─ 003_team_modes.sqlite.sql / 003_team_modes.postgres.sql
-│  │     └─ 004_audit_indexes.sqlite.sql / 004_audit_indexes.postgres.sql
+│  │     ├─ 004_audit_indexes.sqlite.sql / 004_audit_indexes.postgres.sql
+│  │     └─ 005_skill_catalog.sqlite.sql / 005_skill_catalog.postgres.sql
 │  ├─ auth/
 │  │  ├─ password.mjs             # bcryptjs 哈希与校验
 │  │  └─ session.mjs              # 会话创建 / 校验 / 撤销 / requireAuth / requireRole
@@ -291,7 +306,8 @@ j3-scheduler/
    │  ├─ rosterUtils.ts           # 身份档案与约战安排整理、复制文本拼接（含组队模式与人数）
    │  ├─ scheduleUtils.ts         # 场次 + 动态席位（2~25）+ 身份 + 心法解析为展示模型；10/25 人紧凑判断
    │  ├─ sessionRules.ts          # 创建人 / 管理员判断、同身份冲突查找、报名者资格、锁定判断
-   │  └─ teamModes.ts             # 组队模式目录（与服务端一致）、人数收敛、模式分组
+   │  ├─ teamModes.ts             # 组队模式目录（与服务端一致）、人数收敛、模式分组
+   │  └─ skillCatalog.ts          # 心法门派顺序、定位标签、分组 / 搜索 / 筛选 / 统计工具
    ├─ types/
    │  ├─ models.ts                # 前端业务模型 + AuthUser / AdminUser / UserRole
    │  └─ database.ts              # V1 云数据库表类型（仅作历史参考，V2 后端不再依赖）
@@ -309,14 +325,14 @@ j3-scheduler/
    │  ├─ auth/ChangePasswordModal.tsx
    │  ├─ admin/AuditLogPanel.tsx   # 审计日志面板（分类 / 关键词 / 日期筛选、分页、操作类型徽标）
    │  ├─ roster/IdentityCard.tsx / IdentityFormModal.tsx / IdentityProfileModal.tsx
-   │  ├─ skills/SkillCard.tsx / SkillFormModal.tsx
+   │  ├─ skills/SkillCard.tsx / SkillFormModal.tsx / SkillPicker.tsx
    │  └─ schedule/WeekStrip.tsx / SessionCard.tsx / SeatCard.tsx / SessionFormModal.tsx / SeatSignupModal.tsx
    ├─ pages/
    │  ├─ LoginPage.tsx            # 登录墙（功能介绍、登录、注册、忘记密码说明）
    │  ├─ SchedulePage.tsx
    │  ├─ RosterPage.tsx           # 身份名册（全站身份 + 所属账号 + 档案入口）
    │  ├─ MyIdentitiesPage.tsx     # 我的身份（仅当前账号名下身份，可新增 / 编辑 / 归档 / 删除）
-   │  ├─ SkillCatalogPage.tsx
+   │  ├─ SkillCatalogPage.tsx      # 心法图鉴（按门派分组 + 搜索 + 定位筛选 + 定位标签）
    │  └─ AdminPage.tsx            # 管理后台（用户管理 / 身份管理 / 排班管理 / 心法图鉴维护 / 审计日志）
    └─ styles/global.css           # 全局样式与响应式
 ```
@@ -327,8 +343,9 @@ j3-scheduler/
 |---|---|
 | `server.mjs` | 单端口 HTTP 服务：先跑幂等迁移，再把 `/api/*` 分发到各路由，其余路径托管 `dist/`，统一把 `HttpError` 转成 JSON 状态码 |
 | `server/db/database.mjs` | 统一 `query(sql, params)` 与 `transaction(fn)`；业务 SQL 使用标准 `?` 占位符，Postgres 自动转 `$1..$n` |
-| `server/db/migrate.mjs` | 用 `schema_migrations` 跟踪并执行 001 ~ 004 迁移；创建默认超级管理员；空库导入 `seed-data.json`；把 V1 名册映射为默认游戏身份并回填场次 / 席位引用；`ensureSessionSeats()` 幂等补齐与 `team_size` 匹配的席位行（Postgres 同步自增序列） |
+| `server/db/migrate.mjs` | 用 `schema_migrations` 跟踪并执行 001 ~ 005 迁移；创建默认超级管理员；空库导入 `seed-data.json`；把 V1 名册映射为默认游戏身份并回填场次 / 席位引用；`ensureSessionSeats()` 幂等补齐与 `team_size` 匹配的席位行；`syncSkillCatalog()` 幂等补全 32 个标准心法、门派与定位标签（Postgres 同步自增序列） |
 | `server/teamModes.mjs` | 组队模式权威目录（8 种玩法、人数上限、是否固定人数）、`findTeamMode` / `clampTeamSize` / `getSeatLabel` |
+| `server/skillCatalog.mjs` | 心法权威目录：20 个门派 / 流派顺序、定位标签合法值、32 个标准心法（名称 / 门派 / 定位 / 图标占位 / 配色 / 说明 / 旧名别名），供迁移补全与接口校验复用；前端对应 `src/lib/skillCatalog.ts` |
 | `server/auth/session.mjs` | 随机 token 明文放 HttpOnly Cookie，库里只存 SHA-256 摘要；`getAuthUser` / `requireAuth` / `requireRole` / `revokeAllUserSessions` |
 | `server/routes/appRoutes.mjs` | 业务 API 与服务端业务规则：身份 CRUD / 归档 / 引用保护、组队模式与动态席位校验、创建人或管理员强制调整与「管理员调整」标注、创建人 / 报名者 / 锁定校验、同身份不可同队、身份心法归属、时间冲突、事务写入 / 缩减席位、`/api/bootstrap`、管理员删除心法（引用保护）与关键操作审计 |
 | `server/routes/adminRoutes.mjs` | 管理员用户管理，含角色边界、最后管理员保护、密码重置与会话失效、审计记录 |
@@ -342,6 +359,7 @@ j3-scheduler/
 | `src/pages/LoginPage.tsx` | 登录墙：功能介绍与使用说明、登录表单、注册入口、忘记密码说明（联系管理员重置，默认密码 `74480336`，首次登录建议改密） |
 | `src/pages/AdminPage.tsx` | 管理后台：用户管理（搜索 / 启停 / 重置密码 / 角色 / 强制下线 / 删除）+ 身份管理 + 排班管理（全站场次搜索、调整 / 锁定 / 取消 / 恢复 / 删除、管理员调整标注）+ 心法图鉴维护（新增 / 编辑 / 删除）+ 审计日志（渲染 `AuditLogPanel`） |
 | `src/components/admin/AuditLogPanel.tsx` | 审计日志面板：分类下拉、关键词查询、本地日期 → UTC ISO 边界换算、分页、动作中文标签与分类徽标、空态 / 错误 / 加载状态 |
+| `src/lib/skillCatalog.ts` / `src/components/skills/SkillPicker.tsx` | 心法门派顺序 / 定位标签 / 分组搜索筛选工具；按门派分组、支持搜索的心法选择器（身份多选、报名单选共用） |
 | `src/services/adminService.ts` | 管理后台 API 封装：用户管理、删除心法、`listAuditLogs()` 审计日志分页查询 |
 | `src/pages/MyIdentitiesPage.tsx` / `RosterPage.tsx` | 我的身份（仅本人身份可管理）与身份名册（全站身份 + 所属账号，点击打开身份档案） |
 | `src/components/schedule/SessionFormModal.tsx` / `SeatSignupModal.tsx` | 组队模式与自定义人数联动动态生成 2~25 个席位；创建身份与席位身份选择；已被本队占用身份置灰；心法只列出所选身份拥有的；同身份不可同队前置校验；管理员调整他人场次时锁定原创建身份 |
@@ -351,7 +369,7 @@ j3-scheduler/
 
 ## 六、数据表结构与关系
 
-共 10 张标准关系表；建表脚本见 `server/db/migrations/001_initial.*.sql` ~ `004_audit_indexes.*.sql`，由 `schema_migrations` 表记录已执行的迁移版本。
+共 10 张标准关系表；建表脚本见 `server/db/migrations/001_initial.*.sql` ~ `005_skill_catalog.*.sql`，由 `schema_migrations` 表记录已执行的迁移版本。
 
 ### 账号与权限表（V2 新增）
 
@@ -372,7 +390,7 @@ j3-scheduler/
 
 | 表 | 字段 | 说明 |
 |---|---|---|
-| `skills` | `id`, `name`(UNIQUE), `icon_text`, `color`, `category`, `description`, `created_at`, `updated_at` | 心法图鉴 |
+| `skills` | `id`, `name`(UNIQUE), `icon_text`, `color`, `category`（旧版门派字段，兼容保留）, `sect`（阶段 1 新：门派 / 流派）, `role_tag`（阶段 1 新：`输出` / `奶` / `T`）, `description`, `created_at`, `updated_at` | 心法图鉴；`005_skill_catalog` 新增 `sect` / `role_tag` 与 `idx_skills_sect` 索引；标准 32 个心法由 `syncSkillCatalog()` 幂等补全，历史 `category` 别名在迁移时规范为 `sect` |
 | `teammates` / `teammate_skills` | V1 名册与擅长心法（字段保持不变） | 仅作历史归档与迁移来源；V2 阶段 2 起读写都走 `game_identities` / `identity_skills` |
 | `sessions` | `id`, `play_date`, `start_time`, `end_time`, `note`, `creator_name`, `creator_teammate_id`(历史), `creator_user_id`→`users.id`(SET NULL), `creator_identity_id`→`game_identities.id`(SET NULL), `status`(`active`/`cancelled`), `mode`（阶段 3，组队模式 key，默认 `33PVP`）, `team_size`（阶段 3，实际队伍人数 2~25，默认 3）, `admin_adjusted`（阶段 3，管理员是否强制调整过）, `admin_adjusted_by`（阶段 3，调整的管理员用户名）, `created_at`, `updated_at` | 场次；`creator_name` 为创建身份昵称快照，`creator_user_id` 决定创建人权限，`creator_identity_id` 记录创建身份（管理员调整不能更换）；`admin_adjusted` 用于卡片与后台「管理员调整」标注 |
 | `session_seats` | `id`, `session_id`→`sessions.id`(CASCADE), `seat_index`(1~25), `identity_id`→`game_identities.id`(SET NULL), `skill_id`→`skills.id`(SET NULL), `is_locked`, `signed_up_by`, `signed_up_by_user_id`→`users.id`(SET NULL), `teammate_id`(历史), `created_at`, `updated_at` | 席位；阶段 3 起 `seat_index` 检查约束由 `1~3` 放宽到 `1~25`（SQLite 迁移重建表保留数据），数量随 `sessions.team_size` 动态为 2~25 个；绑定「身份 + 身份拥有的心法」，`UNIQUE(session_id, seat_index)`；同场次 `identity_id` 不得重复（服务端校验） |
@@ -405,7 +423,7 @@ V1 的云数据库 RLS 为「anon 只读 + authenticated 可写」，匿名可�
 1. V1 的 5 张表（队友、心法、擅长关联、场次、席位）已导出到 `server/db/seed-data.json`（`play_date` 归一为 `YYYY-MM-DD`）。
 2. 首次启动 `npm run migrate` 或 `npm start` 时，若 `skills` / `teammates` 均为空，自动按原主键导入，保持外键引用一致；PostgreSQL 下自动把自增序列推到最大值。
 3. 若目标库已有数据，导入会跳过，不覆盖现有内容。
-4. 迁移到外部 PostgreSQL（可选）：先 `npm install pg`，再设置 `DATABASE_DRIVER=postgres` 与 `DATABASE_URL`，执行 `npm run migrate` 即按 `001_initial.postgres.sql` ~ `004_audit_indexes.postgres.sql` 建表并导入。
+4. 迁移到外部 PostgreSQL（可选）：先 `npm install pg`，再设置 `DATABASE_DRIVER=postgres` 与 `DATABASE_URL`，执行 `npm run migrate` 即按 `001_initial.postgres.sql` ~ `005_skill_catalog.postgres.sql` 建表并导入。
 5. **V1 名册 → V2 游戏身份映射（阶段 2 自动执行，幂等）**：`mapLegacyRosterToIdentities()` 把每条 `teammates` 映射为一个游戏身份——若存在同名账号则归属该账号，否则由超级管理员代管；复制 `teammate_skills` 到 `identity_skills`；回填历史席位的 `identity_id`、场次的 `creator_identity_id` / `creator_user_id` 与 `signed_up_by_user_id`；历史席位用过但未标注的心法自动补入该身份心法，保证旧排班仍满足「身份拥有该心法」的新规则。重复启动不会重复创建身份。
 6. **阶段 3 数据兼容（自动执行，幂等）**：
    - `003_team_modes` 为 `sessions` 增加 `mode` / `team_size` / `admin_adjusted` / `admin_adjusted_by`，历史场次默认 `33PVP`、`3` 人、未标注管理员调整；并按每场已有席位数（2~25）回填 `team_size`（异常时回退 3）。
@@ -415,6 +433,11 @@ V1 的云数据库 RLS 为「anon 只读 + authenticated 可写」，匿名可�
 7. **阶段 4 数据兼容（自动执行，幂等）**：
    - `004_audit_indexes` 仅补充 `audit_logs` 的查询索引，不修改表结构、不迁移业务数据；已有审计记录照常保留并可在管理后台查询；
    - `001 ~ 003` 阶段写入的审计日志（登录、注册、用户管理、管理员调整场次、心法维护等）会直接出现在新的审计日志列表中。
+8. **V2.1 阶段 1 心法目录补全（自动执行，幂等）**：
+   - `005_skill_catalog` 为 `skills` 增加 `sect` / `role_tag` 列与门派索引（SQLite / PostgreSQL 等价）；
+   - `syncSkillCatalog()` 按 `server/skillCatalog.mjs` 标准目录补全 32 个心法：已存在 26 个保留原 `id`、图标与配色，仅修正门派 / 定位 / 旧门派说明；缺失的唐门 2、明教 2、衍天 1、无相楼 1 自动新增；
+   - 旧名「山海源流」原地改名为「山海心诀」（`id = 24` 不变），历史席位 / 身份心法绑定引用全部保留，不产生孤儿数据；
+   - 旧门派别名（凌雪阁 → 凌雪、北天药宗 → 药宗、万灵山庄 → 万灵）同步规范到 `sect` 与 `category`；重复执行不会重复插入，也不会覆盖管理员后来编辑过的字段。
 
 > 更完整的自托管步骤（systemd / Docker Compose / Nginx HTTPS / PostgreSQL / 备份恢复 / 升级流程 / 排障）见 [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md)。
 
@@ -527,7 +550,8 @@ resolveSessions() 把 id 换成对象，按 mode / team_size 动态生成 2~25 �
 | 管理员编辑任意身份 | `game_identities`、`identity_skills` + `audit_logs`（`admin_update_identity`） | `handleUpdateIdentity()`（归属或管理员校验） |
 | 归档 / 取消归档身份 | `game_identities.is_archived` + `audit_logs`（管理员操作为 `admin_archive_identity`） | `handleArchiveIdentity()` |
 | 删除身份 | 仅未被引用的 `game_identities`（`identity_skills` 级联）；被场次引用时返回 409 提示归档；成功时写 `audit_logs` | `handleDeleteIdentity()` |
-| 新增 / 编辑心法 | `skills` + `audit_logs` | `handleCreateSkill()` / `handleUpdateSkill()` |
+| 新增 / 编辑心法 | `skills`（含 `sect`, `role_tag`）+ `audit_logs` | `handleCreateSkill()` / `handleUpdateSkill()` |
+| 启动 / 迁移补全心法目录 | `skills`（缺失插入、历史门派 / 定位回填、旧名原地改名）+ `schema_migrations` | `server/db/migrate.mjs` → `syncSkillCatalog()` |
 | 管理员删除心法 | `skills` + `audit_logs`（被 `identity_skills` 或 `session_seats` 引用时禁止删除） | `handleDeleteSkill()`（`DELETE /api/admin/skills/:id`） |
 | 关键操作审计 | `audit_logs`（统一入口，只追加） | `server/audit/auditLog.mjs` → `writeAuditLog()` |
 | 查询审计日志 | 只读 `audit_logs`（不写库） | `server/routes/auditRoutes.mjs` → `handleListAuditLogs()` |
@@ -546,6 +570,7 @@ resolveSessions() 把 id 换成对象，按 mode / team_size 动态生成 2~25 �
 | **V2 阶段 2** | `feature/v2-stage2-identities` | → `main` [#6](https://github.com/chenshijiao26/j3-scheduler/pull/6) | 多游戏身份与身份心法绑定、同一身份不可同队强校验、身份名册 / 我的身份 / 身份档案、管理后台身份治理、引用保护与 V1 名册映射 |
 | **V2 阶段 3** | `feature/v2-stage3-modes-admin` | → `main` [#7](https://github.com/chenshijiao26/j3-scheduler/pull/7) | 8 种组队模式与自定义实际人数、2~25 动态席位、10/25 紧凑网格、管理员排班强制调整与「管理员调整」标注、心法图鉴维护、管理操作审计、V1/V2 数据兼容 |
 | **V2 阶段 4** | `feature/v2-stage4-audit-docs` | → `main` [#8](https://github.com/chenshijiao26/j3-scheduler/pull/8) | 审计日志管理后台（分类 / 关键词 / 日期筛选与分页）、审计范围补全与查询索引、后端 API 回归测试、自托管 / 迁移文档与 Docker / systemd / Nginx 示例 |
+| **V2.1 阶段 1** | `feature/v2.1-stage1-skill-catalog` | → `main`（PR 待创建） | 32 个标准心法 / 19 门派 + 无相楼流派 / 定位标签补全，005 幂等迁移与旧名原地改名，心法图鉴分组搜索筛选，分组可搜索心法选择器，表单与后台定位字段 |
 
 提交信息采用 Conventional Commits 规范：
 
@@ -585,13 +610,21 @@ feat: 实现多组队模式动态席位与管理员排班/心法维护界面
 docs: 更新 V2 阶段 3 README 说明
 docs: 在 README 中补充 V2 阶段 3 PR 链接
 
-# V2 阶段 4（本分支）
+# V2 阶段 4
 feat: 增加审计日志查询接口、关键操作记录与索引迁移
 feat: 实现管理后台审计日志筛选与展示
 test: 增加后端 API 回归测试脚本
 docs: 补充自托管部署与迁移文档
 docs: 更新 V2 阶段 4 README 说明
 docs: 在 README 中补充 V2 阶段 4 PR 链接
+
+# V2.1 阶段 1（本分支）
+feat: 补全心法标准目录与 005 幂等迁移（门派 / 定位标签 / 旧名改名）
+feat: 心法图鉴按门派分组搜索并新增分组可搜索心法选择器
+feat: 心法表单与后台心法表支持门派与定位标签
+test: 扩展回归测试覆盖 32 心法目录与迁移幂等
+docs: 更新 V2.1 阶段 1 README 与自托管迁移说明
+docs: 在 README 中补充 V2.1 阶段 1 PR 链接
 ```
 
 ---
@@ -603,7 +636,9 @@ docs: 在 README 中补充 V2 阶段 4 PR 链接
 - **审计日志只读**：管理后台只提供筛选、分页与查看，不提供修改 / 删除 / 导出入口；频繁的失败登录会增加日志量，自托管时建议在反向代理层对登录接口限速并定期归档数据库。
 - **回归测试范围**：`npm run test:api` 覆盖后端 HTTP 接口、权限边界与临时 SQLite 落库结果；不覆盖浏览器界面交互（前端交互可通过手动操作或临时无头浏览器脚本验证）。
 - **管理员调整标注为历史标记**：一旦某场次被管理员（非创建人）调整过，「管理员调整」标记会保留；创建人后续自行编辑不会清除该标记。管理员调整他人场次必须保留原创建身份，不能把场次改到自己名下。
-- **同类心法不额外校验**：「同身份不可同队」按身份维度限制（一个身份一场只能上阵一次）；同一账号的不同游戏身份可以在同一队里同时上阵（例如主号 + 小号），如后续需要限制「同一账号一场只能上一个身份」可再增加。
+- **心法图标为文字占位（V2.1 阶段 1）**：32 个心法均沿用现有「圆形渐变 + 1~2 字」图标占位（图标文字与主色可在「编辑心法 / 管理后台 → 心法图鉴维护」中修改，保存后全站生效）；暂未提供图片上传或外部 URL 图标，如需图片图标可在后续阶段扩展 `icon_url` 字段。
+- **心法目录边界（V2.1 阶段 1）**：标准目录固定为 19 门派 + 无相楼流派共 32 心法；管理员仍可新增 / 编辑 / 删除心法（删除受引用保护），自定义心法的门派可从标准 20 个中选择，也可写入旧数据里已有的自定义门派（`category` 别名会保留）。「山海源流」已统一更名为「山海心诀」，历史引用按 `id` 保持不变。
+- **同类心法不额外校验**（V2 现状，V2.1 阶段 2 将调整）：「同身份不可同队」按身份维度限制（一个身份一场只能上阵一次）；当前同一账号的不同游戏身份仍可在同一队里同时上阵，阶段 2 改为「用户 → 剑网三账号 → 角色」后，将按剑网三账号做同队互斥与同时间段跨场次互斥。
 - **V1 名册映射归属**：V1 队友若没有同名账号，默认由超级管理员代管；管理员可在「管理后台 → 身份管理」编辑其资料或归档，暂未提供「转移身份归属到其他账号」的界面入口。
 - **大规模场次的席位表单**：10 / 25 人场次的座位卡片使用紧凑网格；新建 / 编辑弹窗中超过 8 个席位时列表在固定高度内滚动，仍可逐个选择身份与心法。
 - **组队模式人数**：22PVP 固定 2 人不可自定义；其余模式可在 2 ~ 上限之间自定义（例如 33PVP 可选 2 人、55PVP 可选 2~5 人）；切换模式时人数会按新玩法标准人数重置，仍可再手动调整。
