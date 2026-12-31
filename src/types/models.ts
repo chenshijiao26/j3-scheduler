@@ -52,7 +52,7 @@ export interface IdentityInput {
 /** 席位：对应 session_seats 表，绑定「身份 + 该身份下的一个心法」 */
 export interface SessionSeat {
   id: number
-  /** 席位序号：1=队员一，2=队员二，3=队员三 */
+  /** 席位序号：1=队员一，2=队员二 … N=队员N（按场次实际队伍人数动态生成） */
   seat_index: number
   /** 席位绑定的游戏身份（不再直接绑定账号） */
   identity_id: number | null
@@ -64,6 +64,17 @@ export interface SessionSeat {
   /** 报名者账号 id（判断「我的报名」优先用它） */
   signed_up_by_user_id: number | null
 }
+
+/** 组队模式 key（与 server/teamModes.mjs 一致） */
+export type TeamModeKey =
+  | '22PVP'
+  | '33PVP'
+  | 'YANGDAO'
+  | '55PVP'
+  | 'JUEJING'
+  | 'DUNGEON10'
+  | 'RAID25_NORMAL'
+  | 'RAID25_CHALLENGE'
 
 /** 场次：对应 sessions 表 */
 export interface ArenaSession {
@@ -82,6 +93,14 @@ export interface ArenaSession {
   /** 创建身份 id */
   creator_identity_id: number | null
   status: 'active' | 'cancelled'
+  /** 组队模式（V2 阶段 3；历史场次默认 33PVP） */
+  mode: TeamModeKey
+  /** 实际队伍人数（2~25，按模式上限动态生成席位） */
+  team_size: number
+  /** 是否被管理员（非创建人）强制调整过 */
+  admin_adjusted: boolean
+  /** 进行管理员调整的管理员用户名 */
+  admin_adjusted_by: string | null
   created_at: string
   seats: SessionSeat[]
 }
@@ -136,8 +155,12 @@ export interface NewSessionInput {
   startTime: string
   endTime: string
   note: string
-  /** 创建身份（必须是当前账号名下的身份） */
+  /** 组队模式 */
+  mode: TeamModeKey
+  /** 实际队伍人数（2 人模式固定 2 人；其余 2~模式上限） */
+  teamSize: number
+  /** 创建身份（必须是当前账号名下的身份；管理员调整时保留原创建身份） */
   creatorIdentityId: number | null
-  /** 队员一 / 队员二 / 队员三 的身份与心法 */
-  seats: [SeatDraft, SeatDraft, SeatDraft]
+  /** 按实际队伍人数动态生成的席位（队员一 … 队员N） */
+  seats: SeatDraft[]
 }

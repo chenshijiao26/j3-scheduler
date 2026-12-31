@@ -182,7 +182,7 @@ async function handleApi(req, res, url) {
 }
 
 const migrationResult = await runMigrations()
-console.log(`[j3-scheduler] db=${migrationResult.driver} 默认管理员新建=${migrationResult.createdAdmin} V1数据导入=${migrationResult.imported} 身份映射=${migrationResult.mappedIdentities}`)
+console.log(`[j3-scheduler] db=${migrationResult.driver} 默认管理员新建=${migrationResult.createdAdmin} V1数据导入=${migrationResult.imported} 身份映射=${migrationResult.mappedIdentities} 补齐席位=${migrationResult.normalizedSeats}`)
 
 const server = createServer(async (req, res) => {
   try {
