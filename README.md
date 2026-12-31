@@ -570,7 +570,7 @@ resolveSessions() 把 id 换成对象，按 mode / team_size 动态生成 2~25 �
 | **V2 阶段 2** | `feature/v2-stage2-identities` | → `main` [#6](https://github.com/chenshijiao26/j3-scheduler/pull/6) | 多游戏身份与身份心法绑定、同一身份不可同队强校验、身份名册 / 我的身份 / 身份档案、管理后台身份治理、引用保护与 V1 名册映射 |
 | **V2 阶段 3** | `feature/v2-stage3-modes-admin` | → `main` [#7](https://github.com/chenshijiao26/j3-scheduler/pull/7) | 8 种组队模式与自定义实际人数、2~25 动态席位、10/25 紧凑网格、管理员排班强制调整与「管理员调整」标注、心法图鉴维护、管理操作审计、V1/V2 数据兼容 |
 | **V2 阶段 4** | `feature/v2-stage4-audit-docs` | → `main` [#8](https://github.com/chenshijiao26/j3-scheduler/pull/8) | 审计日志管理后台（分类 / 关键词 / 日期筛选与分页）、审计范围补全与查询索引、后端 API 回归测试、自托管 / 迁移文档与 Docker / systemd / Nginx 示例 |
-| **V2.1 阶段 1** | `feature/v2.1-stage1-skill-catalog` | → `main`（PR 待创建） | 32 个标准心法 / 19 门派 + 无相楼流派 / 定位标签补全，005 幂等迁移与旧名原地改名，心法图鉴分组搜索筛选，分组可搜索心法选择器，表单与后台定位字段 |
+| **V2.1 阶段 1** | `feature/v2.1-stage1-skill-catalog` | → `main` [#9](https://github.com/chenshijiao26/j3-scheduler/pull/9) | 32 个标准心法 / 19 门派 + 无相楼流派 / 定位标签补全，005 幂等迁移与旧名原地改名，心法图鉴分组搜索筛选，分组可搜索心法选择器，表单与后台定位字段 |
 
 提交信息采用 Conventional Commits 规范：
 
