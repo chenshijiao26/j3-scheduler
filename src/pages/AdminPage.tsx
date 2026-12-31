@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AuditLogPanel } from '../components/admin/AuditLogPanel'
 import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import { buildSkillMap, getIdentitySkills, groupSkillIdsByIdentity } from '../lib/rosterUtils'
 import type { ResolvedSession } from '../lib/scheduleUtils'
@@ -47,12 +48,12 @@ type PendingAction =
   | { type: 'forceLogout'; user: AdminUser }
   | null
 
-const SECTIONS: Array<{ key: AdminSection; label: string; stage: string }> = [
-  { key: 'users', label: '用户管理', stage: '' },
-  { key: 'identities', label: '身份管理', stage: '' },
-  { key: 'sessions', label: '排班管理', stage: '' },
-  { key: 'skills', label: '心法图鉴维护', stage: '' },
-  { key: 'audit', label: '审计日志', stage: '阶段 4 开放' },
+const SECTIONS: Array<{ key: AdminSection; label: string }> = [
+  { key: 'users', label: '用户管理' },
+  { key: 'identities', label: '身份管理' },
+  { key: 'sessions', label: '排班管理' },
+  { key: 'skills', label: '心法图鉴维护' },
+  { key: 'audit', label: '审计日志' },
 ]
 
 const ROLE_LABELS: Record<AdminUser['role'], string> = {
@@ -69,7 +70,7 @@ function formatTime(value: string | null) {
 }
 
 /**
- * 管理后台（V2 阶段 3：用户管理 / 身份管理 / 排班管理 / 心法图鉴维护；审计日志按阶段 4 开放）。
+ * 管理后台（V2 阶段 4：用户管理 / 身份管理 / 排班管理 / 心法图鉴维护 / 审计日志）。
  * 页面入口仅管理员可见，且后端每个 /api/admin/* 与管理员可用的业务接口都会再次校验角色。
  */
 export function AdminPage({
@@ -231,17 +232,11 @@ export function AdminPage({
             onClick={() => setSection(item.key)}
           >
             {item.label}
-            {item.stage && <span className="admin-subnav__stage">{item.stage}</span>}
           </button>
         ))}
       </div>
 
-      {section === 'audit' && (
-        <div className="empty-panel">
-          <h3>审计日志</h3>
-          <p>该分区将在阶段 4 开放，届时可在此按操作人 / 对象 / 时间查看登录、密码重置、角色变更、管理员调整场次等关键操作记录。</p>
-        </div>
-      )}
+      {section === 'audit' && <AuditLogPanel />}
 
       {section === 'sessions' && (
         <div className="admin-panel">
