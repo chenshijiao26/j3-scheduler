@@ -167,6 +167,14 @@ export async function handleCreateIdentity(req, res, body) {
     await replaceIdentitySkills(run, id, input.skillIds)
     return id
   })
+  await writeAuditLog({
+    actorId: user.id,
+    actorName: user.username,
+    action: 'create_identity',
+    targetType: 'identity',
+    targetId: createdId,
+    detail: `创建游戏身份「${input.nickname}」`,
+  })
   sendJson(res, 201, { id: createdId })
 }
 
@@ -193,13 +201,26 @@ export async function handleUpdateIdentity(req, res, body, identityId) {
     )
     await replaceIdentitySkills(run, identityId, input.skillIds)
   })
+  // 管理员治理他人身份时单独记为管理员动作，方便审计日志区分
+  const adminOnOther = Number(identity.user_id) !== user.id && isAdminUser(user)
+  await writeAuditLog({
+    actorId: user.id,
+    actorName: user.username,
+    action: adminOnOther ? 'admin_update_identity' : 'update_identity',
+    targetType: 'identity',
+    targetId: identityId,
+    detail: adminOnOther
+      ? `管理员编辑账号 #${identity.user_id} 的身份「${input.nickname}」（原昵称「${identity.nickname}」）`
+      : `编辑游戏身份「${input.nickname}」`,
+  })
   sendJson(res, 200, { ok: true })
 }
 
 /** DELETE /api/identities/:id：未被历史场次引用才允许删除；被引用时提示改用归档 */
 export async function handleDeleteIdentity(req, res, _body, identityId) {
+  const actor = req.authUser
   const identity = await findIdentityOrThrow(identityId)
-  assertIdentityOwnerOrAdmin(identity, req.authUser)
+  assertIdentityOwnerOrAdmin(identity, actor)
 
   const seatRefs = await query('SELECT COUNT(*) AS n FROM session_seats WHERE identity_id = ?', [identityId])
   const creatorRefs = await query('SELECT COUNT(*) AS n FROM sessions WHERE creator_identity_id = ?', [identityId])
@@ -211,15 +232,38 @@ export async function handleDeleteIdentity(req, res, _body, identityId) {
     )
   }
   await query('DELETE FROM game_identities WHERE id = ?', [identityId])
+  const adminOnOther = Number(identity.user_id) !== actor.id && isAdminUser(actor)
+  await writeAuditLog({
+    actorId: actor.id,
+    actorName: actor.username,
+    action: adminOnOther ? 'admin_delete_identity' : 'delete_identity',
+    targetType: 'identity',
+    targetId: identityId,
+    detail: adminOnOther
+      ? `管理员删除账号 #${identity.user_id} 的身份「${identity.nickname}」`
+      : `删除游戏身份「${identity.nickname}」`,
+  })
   sendJson(res, 200, { ok: true })
 }
 
 /** PATCH /api/identities/:id/archive：归档 / 取消归档（归档后不可再被排班或报名，历史记录保留） */
 export async function handleArchiveIdentity(req, res, body, identityId) {
+  const actor = req.authUser
   const identity = await findIdentityOrThrow(identityId)
-  assertIdentityOwnerOrAdmin(identity, req.authUser)
+  assertIdentityOwnerOrAdmin(identity, actor)
   const archived = body.archived ? 1 : 0
   await query('UPDATE game_identities SET is_archived = ?, updated_at = ? WHERE id = ?', [archived, nowIso(), identityId])
+  const adminOnOther = Number(identity.user_id) !== actor.id && isAdminUser(actor)
+  await writeAuditLog({
+    actorId: actor.id,
+    actorName: actor.username,
+    action: adminOnOther ? 'admin_archive_identity' : 'archive_identity',
+    targetType: 'identity',
+    targetId: identityId,
+    detail: adminOnOther
+      ? `管理员${archived ? '归档' : '取消归档'}账号 #${identity.user_id} 的身份「${identity.nickname}」`
+      : `${archived ? '归档' : '取消归档'}游戏身份「${identity.nickname}」`,
+  })
   sendJson(res, 200, { ok: true })
 }
 
@@ -405,6 +449,14 @@ export async function handleCreateSession(req, res, body) {
     }
     return sessionId
   })
+  await writeAuditLog({
+    actorId: user.id,
+    actorName: user.username,
+    action: 'create_session',
+    targetType: 'session',
+    targetId: createdId,
+    detail: `创建场次 #${createdId}（${input.playDate} ${input.startTime}-${input.endTime}，${input.modeInfo.name}，${input.teamSize} 人）`,
+  })
   sendJson(res, 201, { id: createdId })
 }
 
@@ -499,6 +551,15 @@ export async function handleUpdateSession(req, res, body, sessionId) {
       targetId: sessionId,
       detail: `管理员调整场次 #${sessionId}（${input.playDate} ${input.startTime}-${input.endTime}，${input.modeInfo.name}，${input.teamSize} 人）`,
     })
+  } else {
+    await writeAuditLog({
+      actorId: user.id,
+      actorName: user.username,
+      action: 'update_session',
+      targetType: 'session',
+      targetId: sessionId,
+      detail: `编辑场次 #${sessionId}（${input.playDate} ${input.startTime}-${input.endTime}，${input.modeInfo.name}，${input.teamSize} 人）`,
+    })
   }
   sendJson(res, 200, { ok: true })
 }
@@ -517,6 +578,15 @@ export async function handleDeleteSession(req, res, _body, sessionId) {
       targetType: 'session',
       targetId: sessionId,
       detail: `管理员删除场次 #${sessionId}（${String(session.play_date).slice(0, 10)} ${session.start_time}-${session.end_time}，创建人 ${session.creator_name}）`,
+    })
+  } else {
+    await writeAuditLog({
+      actorId: user.id,
+      actorName: user.username,
+      action: 'delete_session',
+      targetType: 'session',
+      targetId: sessionId,
+      detail: `删除场次 #${sessionId}（${String(session.play_date).slice(0, 10)} ${session.start_time}-${session.end_time}）`,
     })
   }
   sendJson(res, 200, { ok: true })
@@ -544,6 +614,15 @@ export async function handleSetSessionStatus(req, res, body, sessionId) {
       targetType: 'session',
       targetId: sessionId,
       detail: `管理员${status === 'cancelled' ? '取消' : '恢复'}场次 #${sessionId}（创建人 ${session.creator_name}）`,
+    })
+  } else {
+    await writeAuditLog({
+      actorId: user.id,
+      actorName: user.username,
+      action: status === 'cancelled' ? 'cancel_session' : 'restore_session',
+      targetType: 'session',
+      targetId: sessionId,
+      detail: `${status === 'cancelled' ? '取消' : '恢复'}场次 #${sessionId}（${String(session.play_date).slice(0, 10)} ${session.start_time}-${session.end_time}）`,
     })
   }
   sendJson(res, 200, { ok: true })
@@ -574,6 +653,15 @@ export async function handleSetSessionLock(req, res, body, sessionId) {
       targetType: 'session',
       targetId: sessionId,
       detail: `管理员${locked ? '锁定' : '解除锁定'}场次 #${sessionId} 的排班（创建人 ${session.creator_name}）`,
+    })
+  } else {
+    await writeAuditLog({
+      actorId: user.id,
+      actorName: user.username,
+      action: locked ? 'lock_session' : 'unlock_session',
+      targetType: 'session',
+      targetId: sessionId,
+      detail: `${locked ? '锁定' : '解除锁定'}场次 #${sessionId} 的排班`,
     })
   }
   sendJson(res, 200, { ok: true })

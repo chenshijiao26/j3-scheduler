@@ -77,9 +77,26 @@ export async function handleLogin(req, res, body) {
 
   const row = await findUserByUsername(username)
   if (!row || !(await verifyPassword(password, row.password_hash))) {
+    // 登录失败也写入审计日志（actorId 记为空，actorName 记尝试登录的用户名），便于管理员排查异常尝试
+    await writeAuditLog({
+      actorId: null,
+      actorName: username,
+      action: 'login_failed',
+      targetType: 'user',
+      targetId: row ? row.id : null,
+      detail: '登录失败：用户名或密码错误',
+    })
     throw new HttpError(401, '用户名或密码不正确')
   }
   if (!Number(row.is_active)) {
+    await writeAuditLog({
+      actorId: null,
+      actorName: username,
+      action: 'login_failed',
+      targetType: 'user',
+      targetId: row.id,
+      detail: '登录失败：账号已被管理员禁用',
+    })
     throw new HttpError(403, '该账号已被管理员禁用，请联系管理员')
   }
 

@@ -3,7 +3,7 @@
  *
  * 幂等执行流程：
  *  1. 建 schema_migrations 记录已执行迁移；老库（已有 users 表但无记录）自动视为 001 已执行；
- *  2. 按顺序执行未执行的 SQL 迁移（001_initial / 002_identities / 003_team_modes）；
+ *  2. 按顺序执行未执行的 SQL 迁移（001_initial / 002_identities / 003_team_modes / 004_audit_indexes）；
  *  3. 若默认超级管理员不存在，则按环境变量创建（首次登录强制改密）；
  *  4. 若业务表为空，则导入 V1 导出的现有排班数据，保证升级不丢数据；
  *  5. V1 名册兼容：把 teammates 逐条映射为对应账号（或超级管理员代管）的默认游戏身份，
@@ -59,6 +59,7 @@ async function applyMigrations(driver) {
     { version: '001_initial', file: `migrations/001_initial.${suffix}.sql` },
     { version: '002_identities', file: `migrations/002_identities.${suffix}.sql` },
     { version: '003_team_modes', file: `migrations/003_team_modes.${suffix}.sql` },
+    { version: '004_audit_indexes', file: `migrations/004_audit_indexes.${suffix}.sql` },
   ]
   for (const migration of migrations) {
     if (applied.has(migration.version)) continue
