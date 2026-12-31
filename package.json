@@ -14,7 +14,8 @@
     "typecheck": "tsc --noEmit",
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
-    "start": "npm run build && node server.mjs"
+    "start": "npm run build && node server.mjs",
+    "test:api": "node tests/api-regression.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
