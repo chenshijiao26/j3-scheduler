@@ -7,7 +7,8 @@
  *  3. 若默认超级管理员不存在，则按环境变量创建（首次登录强制改密）；
  *  4. 若业务表为空，则导入 V1 导出的现有排班数据，保证升级不丢数据；
  *  5. V1 名册兼容：把 teammates 逐条映射为对应账号（或超级管理员代管）的默认游戏身份，
- *     并回填场次创建身份、席位身份与报名者账号（已在阶段 2 完成，重复执行为幂等）。
+ *     并回填场次创建身份、席位身份与报名者账号（已在阶段 2 完成，重复执行为幂等）；
+ *  6. V2.1 心法目录补全：按标准目录幂等补齐 32 个心法及其门派 / 定位标签，历史旧名原地改名保留引用。
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -15,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 import { config } from '../config.mjs'
 import { hashPassword } from '../auth/password.mjs'
 import { query, initDatabase, closeDatabase, transaction } from './database.mjs'
+import { CANONICAL_SKILLS, LEGACY_SECT_ALIASES } from '../skillCatalog.mjs'
 
 const dir = resolve(fileURLToPath(new URL('.', import.meta.url)))
 
@@ -60,6 +62,7 @@ async function applyMigrations(driver) {
     { version: '002_identities', file: `migrations/002_identities.${suffix}.sql` },
     { version: '003_team_modes', file: `migrations/003_team_modes.${suffix}.sql` },
     { version: '004_audit_indexes', file: `migrations/004_audit_indexes.${suffix}.sql` },
+    { version: '005_skill_catalog', file: `migrations/005_skill_catalog.${suffix}.sql` },
   ]
   for (const migration of migrations) {
     if (applied.has(migration.version)) continue
@@ -259,6 +262,100 @@ export async function ensureSessionSeats() {
   return inserted
 }
 
+/**
+ * V2.1 阶段 1：补全并规范心法目录（幂等）。
+ *
+ * 规则：
+ *  - 已有心法优先按名称匹配；旧名（如「山海源流」）原地改名为标准名，保留原 id 与所有引用；
+ *  - 缺失的心法按标准目录插入（唐门 / 明教 / 衍天 / 无相楼等）；
+ *  - 只修复缺失 / 历史遗留字段（sect 为空、role_tag 为空、category 仍是「凌雪阁 / 北天药宗 / 万灵山庄」旧称、
+ *    说明为空或仍含旧门派名），不覆盖管理员后来主动编辑过的门派 / 定位 / 说明；
+ *  - 重复执行不会产生重复心法，也不会改动已被引用的 id。
+ */
+export async function syncSkillCatalog() {
+  const now = new Date().toISOString()
+  let inserted = 0
+  let updated = 0
+  let renamed = 0
+
+  for (const canonical of CANONICAL_SKILLS) {
+    // 1. 先按标准名查找
+    let rows = await query('SELECT * FROM skills WHERE name = ?', [canonical.name])
+    let row = rows[0] ?? null
+    let renamedNow = false
+
+    // 2. 标准名不存在时，尝试按历史旧名查找并原地改名（保留 id / 席位引用 / 角色绑定）
+    if (!row && Array.isArray(canonical.legacyNames)) {
+      for (const legacyName of canonical.legacyNames) {
+        const legacyRows = await query('SELECT * FROM skills WHERE name = ?', [legacyName])
+        if (legacyRows[0]) {
+          row = legacyRows[0]
+          await query('UPDATE skills SET name = ?, updated_at = ? WHERE id = ?', [canonical.name, now, row.id])
+          row = { ...row, name: canonical.name }
+          renamed += 1
+          renamedNow = true
+          break
+        }
+      }
+    }
+
+    if (!row) {
+      // 3. 目录缺失：插入标准心法；category 同步写入门派名，兼容旧字段
+      await query(
+        `INSERT INTO skills (name, icon_text, color, category, sect, role_tag, description, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          canonical.name,
+          canonical.iconText,
+          canonical.color,
+          canonical.sect,
+          canonical.sect,
+          canonical.roleTag,
+          canonical.description,
+          now,
+          now,
+        ],
+      )
+      inserted += 1
+      continue
+    }
+
+    // 4. 已有记录：只修复历史 / 缺失字段
+    const legacyAliasSect = LEGACY_SECT_ALIASES[row.category] || null
+    const staleDescription =
+      !row.description ||
+      /北天药宗|万灵山庄|凌雪阁|山海源流/.test(String(row.description))
+    const next = {
+      icon_text: row.icon_text || canonical.iconText,
+      color: row.color || canonical.color,
+      description: staleDescription ? canonical.description : row.description,
+      // 旧分类（含别名）或缺失时，统一规范为门派名；管理员自行改过的门派保持不动
+      sect: !row.sect || legacyAliasSect ? canonical.sect : row.sect,
+      role_tag: row.role_tag || canonical.roleTag,
+      category: !row.category || legacyAliasSect ? canonical.sect : row.category,
+    }
+    const changed =
+      renamedNow ||
+      next.icon_text !== row.icon_text ||
+      next.color !== row.color ||
+      next.description !== row.description ||
+      next.sect !== row.sect ||
+      next.role_tag !== row.role_tag ||
+      next.category !== row.category
+    if (changed) {
+      await query(
+        `UPDATE skills
+         SET icon_text = ?, color = ?, category = ?, sect = ?, role_tag = ?, description = ?, updated_at = ?
+         WHERE id = ?`,
+        [next.icon_text, next.color, next.category, next.sect, next.role_tag, next.description, now, row.id],
+      )
+      updated += 1
+    }
+  }
+
+  return { inserted, updated, renamed }
+}
+
 export async function runMigrations() {
   const driver = await initDatabase()
   await applyMigrations(driver)
@@ -266,7 +363,8 @@ export async function runMigrations() {
   const imported = await importV1Seed()
   const mappedIdentities = await mapLegacyRosterToIdentities()
   const normalizedSeats = await ensureSessionSeats()
-  return { driver, createdAdmin, imported, mappedIdentities, normalizedSeats }
+  const skillCatalog = await syncSkillCatalog()
+  return { driver, createdAdmin, imported, mappedIdentities, normalizedSeats, skillCatalog }
 }
 
 // 直接以 CLI 方式运行时执行并打印结果
@@ -274,7 +372,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   runMigrations()
     .then((result) => {
       console.log(
-        `[migrate] driver=${result.driver} 默认管理员新建=${result.createdAdmin} V1数据导入=${result.imported} 身份映射=${result.mappedIdentities} 补齐席位=${result.normalizedSeats}`,
+        `[migrate] driver=${result.driver} 默认管理员新建=${result.createdAdmin} V1数据导入=${result.imported} 身份映射=${result.mappedIdentities} 补齐席位=${result.normalizedSeats} 心法补全(新增=${result.skillCatalog.inserted} 更新=${result.skillCatalog.updated} 改名=${result.skillCatalog.renamed})`,
       )
     })
     .catch((error) => {

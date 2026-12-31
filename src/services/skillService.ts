@@ -10,7 +10,8 @@ export async function createSkill(input: SkillInput): Promise<void> {
     name: input.name.trim(),
     iconText: input.iconText.trim(),
     color: input.color.trim(),
-    category: input.category.trim(),
+    sect: input.sect.trim(),
+    roleTag: input.roleTag,
     description: input.description.trim(),
   })
 }
@@ -21,7 +22,8 @@ export async function updateSkill(skillId: number, input: SkillInput): Promise<v
     name: input.name.trim(),
     iconText: input.iconText.trim(),
     color: input.color.trim(),
-    category: input.category.trim(),
+    sect: input.sect.trim(),
+    roleTag: input.roleTag,
     description: input.description.trim(),
   })
 }

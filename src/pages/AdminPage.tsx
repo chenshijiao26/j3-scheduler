@@ -4,6 +4,7 @@ import { ConfirmDialog } from '../components/common/ConfirmDialog'
 import { buildSkillMap, getIdentitySkills, groupSkillIdsByIdentity } from '../lib/rosterUtils'
 import type { ResolvedSession } from '../lib/scheduleUtils'
 import { getTeamModeName } from '../lib/teamModes'
+import { getSkillSect, roleTagClass } from '../lib/skillCatalog'
 import {
   deleteAdminUser,
   forceLogoutUser,
@@ -381,7 +382,8 @@ export function AdminPage({
                 <thead>
                   <tr>
                     <th>心法</th>
-                    <th>门派</th>
+                    <th>门派 / 流派</th>
+                    <th>定位</th>
                     <th>说明</th>
                     <th>拥有身份</th>
                     <th>约战出场</th>
@@ -397,7 +399,14 @@ export function AdminPage({
                           {skill.name}
                         </span>
                       </td>
-                      <td>{skill.category || '未分类'}</td>
+                      <td>{getSkillSect(skill)}</td>
+                      <td>
+                        {skill.role_tag ? (
+                          <span className={`role-tag ${roleTagClass(skill.role_tag)}`}>{skill.role_tag}</span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
                       <td>{skill.description || '—'}</td>
                       <td>{skillStats.ownerCounts.get(skill.id) ?? 0}</td>
                       <td>{skillStats.seatCounts.get(skill.id) ?? 0}</td>

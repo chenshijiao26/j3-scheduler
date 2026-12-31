@@ -1,4 +1,5 @@
 import { cx, darkenColor, getSkillBadgeText } from '../../lib/displayUtils'
+import { getSkillSect, roleTagClass } from '../../lib/skillCatalog'
 import type { Skill } from '../../types/models'
 
 interface SkillCardProps {
@@ -11,8 +12,9 @@ interface SkillCardProps {
 }
 
 /**
- * 心法图鉴里的单个心法卡片：
- * 图标（圆形渐变 + 1~2 字）、名称、所属门派、说明，以及使用情况统计与「编辑」入口。
+ * 心法图鉴里的单个心法卡片（V2.1 阶段 1）：
+ * 图标（圆形渐变 + 1~2 字）、名称、所属门派 / 流派、定位标签（输出 / 奶 / T）、说明，
+ * 以及使用情况统计与「编辑」入口。
  */
 export function SkillCard({ skill, ownerCount, seatCount, onEdit }: SkillCardProps) {
   return (
@@ -27,7 +29,10 @@ export function SkillCard({ skill, ownerCount, seatCount, onEdit }: SkillCardPro
         </span>
         <div className="skill-card__title">
           <h3 className="skill-card__name">{skill.name}</h3>
-          <span className="skill-card__category">{skill.category || '未分类'}</span>
+          <span className="skill-card__meta-row">
+            <span className="skill-card__category">{getSkillSect(skill)}</span>
+            {skill.role_tag && <span className={cx('role-tag', roleTagClass(skill.role_tag))}>{skill.role_tag}</span>}
+          </span>
         </div>
         <button type="button" className="btn btn--soft btn--sm" onClick={() => onEdit(skill)}>
           编辑

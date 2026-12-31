@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { COLOR_PALETTE, isValidHexColor } from '../../lib/colorPalette'
 import { cx, darkenColor } from '../../lib/displayUtils'
-import type { Skill, SkillInput } from '../../types/models'
+import { SKILL_ROLE_TAGS, getSectOptions, roleTagClass } from '../../lib/skillCatalog'
+import type { RoleTag, Skill, SkillInput } from '../../types/models'
 import { Modal } from '../common/Modal'
 
 interface SkillFormModalProps {
@@ -10,8 +11,8 @@ interface SkillFormModalProps {
   skill?: Skill
   /** 图鉴里已有的心法名称（编辑时不含自己），用于前端重名校验 */
   existingNames: string[]
-  /** 现有门派列表，用作「所属门派」输入框的候选 */
-  categories: string[]
+  /** 图鉴里已有的门派（含自定义门派），与标准 20 个门派 / 流派合并成下拉选项 */
+  existingSects: string[]
   onClose: () => void
   onSubmit: (input: SkillInput) => Promise<void>
 }
@@ -30,19 +31,22 @@ function toSixDigitHex(color: string, fallback = DEFAULT_SKILL_COLOR): string {
 }
 
 /**
- * 新增 / 编辑心法弹窗。
- * 对应需求：心法图鉴支持新增和编辑心法 —— 名称、图标文字、颜色标识、所属门派、一句话说明。
+ * 新增 / 编辑心法弹窗（V2.1 阶段 1）。
+ * 字段：名称、图标文字、颜色、所属门派 / 流派（必选，标准 20 个 + 自定义）、定位标签（输出 / 奶 / T，必选）、说明。
  */
-export function SkillFormModal({ mode, skill, existingNames, categories, onClose, onSubmit }: SkillFormModalProps) {
+export function SkillFormModal({ mode, skill, existingNames, existingSects, onClose, onSubmit }: SkillFormModalProps) {
   const isEdit = mode === 'edit'
 
   const [name, setName] = useState(skill?.name ?? '')
   const [iconText, setIconText] = useState(skill?.icon_text ?? '')
   const [color, setColor] = useState(skill?.color || DEFAULT_SKILL_COLOR)
-  const [category, setCategory] = useState(skill?.category ?? '')
+  const [sect, setSect] = useState(skill?.sect || skill?.category || '')
+  const [roleTag, setRoleTag] = useState<RoleTag>(skill?.role_tag ?? '输出')
   const [description, setDescription] = useState(skill?.description ?? '')
   const [errorMessage, setErrorMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  const sectOptions = getSectOptions(existingSects)
 
   function handleColorInput(value: string) {
     if (isValidHexColor(value)) setColor(value.toUpperCase())
@@ -53,6 +57,7 @@ export function SkillFormModal({ mode, skill, existingNames, categories, onClose
 
     const trimmedName = name.trim()
     const trimmedIcon = iconText.trim()
+    const trimmedSect = sect.trim()
     if (!trimmedName) {
       setErrorMessage('请填写心法名称')
       return
@@ -73,6 +78,14 @@ export function SkillFormModal({ mode, skill, existingNames, categories, onClose
       setErrorMessage('心法颜色格式不正确，请从色板里重新选择')
       return
     }
+    if (!trimmedSect) {
+      setErrorMessage('请选择所属门派 / 流派')
+      return
+    }
+    if (!SKILL_ROLE_TAGS.includes(roleTag)) {
+      setErrorMessage('请选择定位标签（输出 / 奶 / T）')
+      return
+    }
 
     setErrorMessage('')
     setSubmitting(true)
@@ -81,7 +94,8 @@ export function SkillFormModal({ mode, skill, existingNames, categories, onClose
         name: trimmedName,
         iconText: trimmedIcon,
         color: color.toUpperCase(),
-        category,
+        sect: trimmedSect,
+        roleTag,
         description,
       })
     } catch (error) {
@@ -97,7 +111,7 @@ export function SkillFormModal({ mode, skill, existingNames, categories, onClose
   return (
     <Modal
       title={isEdit ? '编辑心法' : '新增心法'}
-      subtitle={isEdit ? `修改「${skill?.name ?? ''}」的显示信息，日程页与名册会同步更新` : '新增后会出现在心法图鉴、擅长心法选择与排班心法下拉里'}
+      subtitle={isEdit ? `修改「${skill?.name ?? ''}」的显示信息，图鉴与选择器会同步更新` : '新增后会出现在心法图鉴、按门派分组的选择器与排班心法中'}
       onClose={() => {
         if (!submitting) onClose()
       }}
@@ -108,7 +122,7 @@ export function SkillFormModal({ mode, skill, existingNames, categories, onClose
             取消
           </button>
           <button type="submit" form="skill-form" className="btn btn--primary" disabled={submitting}>
-            {submitting ? '正在保存到云端…' : isEdit ? '保存修改' : '新增心法'}
+            {submitting ? '正在保存…' : isEdit ? '保存修改' : '新增心法'}
           </button>
         </>
       }
@@ -123,7 +137,9 @@ export function SkillFormModal({ mode, skill, existingNames, categories, onClose
           </span>
           <span className="skill-form__preview-text">
             <strong>{name.trim() || '心法名称预览'}</strong>
-            <span>{category.trim() || '所属门派'}</span>
+            <span>
+              {sect.trim() || '所属门派'} · <span className={cx('role-tag', roleTagClass(roleTag))}>{roleTag}</span>
+            </span>
           </span>
           <span className="skill-form__preview-tip">实时预览</span>
         </div>
@@ -157,6 +173,47 @@ export function SkillFormModal({ mode, skill, existingNames, categories, onClose
               }}
             />
           </label>
+        </div>
+
+        <div className="form-row form-row--even">
+          <label className="form-field" htmlFor="skill-sect">
+            <span className="form-field__label">所属门派 / 流派（必选）</span>
+            <select
+              id="skill-sect"
+              value={sect}
+              onChange={(event) => {
+                setErrorMessage('')
+                setSect(event.target.value)
+              }}
+            >
+              <option value="">请选择门派 / 流派</option>
+              {sectOptions.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                  {item === '无相楼' ? '（流派）' : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="form-field">
+            <span className="form-field__label">定位标签（必选）</span>
+            <div className="role-tag-picker" role="group" aria-label="选择定位标签">
+              {SKILL_ROLE_TAGS.map((tag) => {
+                const active = roleTag === tag
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    className={cx('role-tag-option', roleTagClass(tag), active && 'is-active')}
+                    aria-pressed={active}
+                    onClick={() => setRoleTag(tag)}
+                  >
+                    {tag}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
         </div>
 
         <div className="form-field">
@@ -197,24 +254,6 @@ export function SkillFormModal({ mode, skill, existingNames, categories, onClose
             </div>
           </div>
         </div>
-
-        <label className="form-field" htmlFor="skill-category">
-          <span className="form-field__label">所属门派（选填）</span>
-          <input
-            id="skill-category"
-            type="text"
-            list="skill-category-options"
-            value={category}
-            maxLength={10}
-            placeholder="例如：万花"
-            onChange={(event) => setCategory(event.target.value)}
-          />
-          <datalist id="skill-category-options">
-            {categories.map((item) => (
-              <option key={item} value={item} />
-            ))}
-          </datalist>
-        </label>
 
         <label className="form-field" htmlFor="skill-description">
           <span className="form-field__label">一句话说明（选填）</span>

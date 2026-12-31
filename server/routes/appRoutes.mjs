@@ -16,6 +16,7 @@ import { requireRole } from '../auth/session.mjs'
 import { writeAuditLog } from '../audit/auditLog.mjs'
 import { HttpError, sendJson } from '../http.mjs'
 import { DEFAULT_TEAM_MODE_KEY, clampTeamSize, findTeamMode, getSeatLabel, getTeamModeOrDefault } from '../teamModes.mjs'
+import { SKILL_ROLE_TAGS } from '../skillCatalog.mjs'
 
 function nowIso() {
   return new Date().toISOString()
@@ -67,7 +68,7 @@ export async function handleBootstrap(req, res) {
        ORDER BY gi.id`,
     ),
     query('SELECT identity_id, skill_id FROM identity_skills ORDER BY identity_id, skill_id'),
-    query('SELECT id, name, icon_text, color, category, description FROM skills ORDER BY id'),
+    query('SELECT id, name, icon_text, color, category, sect, role_tag, description FROM skills ORDER BY id'),
   ])
   const seatsBySession = new Map()
   for (const seat of seatRows) {
@@ -742,16 +743,29 @@ export async function handleCancelSignup(req, res, _body, seatId) {
 
 /* ------------------------------ 心法图鉴 ------------------------------ */
 
+/**
+ * 心法表单校验（V2.1 阶段 1 起必填「所属门派 / 流派」与「定位标签」）：
+ *  - sect：1~10 个字；兼容旧客户端把门派放在 category 字段里的写法；
+ *  - roleTag：仅允许 输出 / 奶 / T（与心法图鉴口径一致）；
+ *  - category 列继续写入门派名，保持旧字段可读（历史数据 / 旧查询兼容）。
+ */
 function normalizeSkillBody(body) {
   const name = String(body.name || '').trim()
   const iconText = String(body.iconText || '').trim()
   const color = String(body.color || '').trim()
+  const sect = String(body.sect ?? body.category ?? '').trim()
+  const roleTag = String(body.roleTag ?? body.role_tag ?? '').trim()
   if (!name || !iconText || !color) throw new HttpError(400, '心法名称、图标文字与颜色均为必填')
+  if (!sect) throw new HttpError(400, '请选择或填写所属门派 / 流派')
+  if (Array.from(sect).length > 10) throw new HttpError(400, '门派 / 流派名称最多 10 个字')
+  if (!SKILL_ROLE_TAGS.includes(roleTag)) throw new HttpError(400, '请选择正确的定位标签（输出 / 奶 / T）')
   return {
     name,
     iconText,
     color,
-    category: String(body.category || '').trim() || null,
+    sect,
+    roleTag,
+    category: sect,
     description: String(body.description || '').trim() || null,
   }
 }
@@ -759,11 +773,13 @@ function normalizeSkillBody(body) {
 export async function handleCreateSkill(req, res, body) {
   const actor = req.authUser
   const input = normalizeSkillBody(body)
+  const existing = await query('SELECT id FROM skills WHERE name = ?', [input.name])
+  if (existing.length) throw new HttpError(409, `图鉴里已经有「${input.name}」了，换个名称或直接编辑那个心法`)
   const now = nowIso()
   const created = await query(
-    `INSERT INTO skills (name, icon_text, color, category, description, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`,
-    [input.name, input.iconText, input.color, input.category, input.description, now, now],
+    `INSERT INTO skills (name, icon_text, color, category, sect, role_tag, description, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+    [input.name, input.iconText, input.color, input.category, input.sect, input.roleTag, input.description, now, now],
   )
   const createdId = Number(created[0].id)
   await writeAuditLog({
@@ -772,7 +788,7 @@ export async function handleCreateSkill(req, res, body) {
     action: 'create_skill',
     targetType: 'skill',
     targetId: createdId,
-    detail: `新增心法「${input.name}」`,
+    detail: `新增心法「${input.name}」（${input.sect} · ${input.roleTag}）`,
   })
   sendJson(res, 201, { id: createdId })
 }
@@ -780,10 +796,12 @@ export async function handleCreateSkill(req, res, body) {
 export async function handleUpdateSkill(req, res, body, skillId) {
   const actor = req.authUser
   const input = normalizeSkillBody(body)
+  const duplicated = await query('SELECT id FROM skills WHERE name = ? AND id <> ?', [input.name, skillId])
+  if (duplicated.length) throw new HttpError(409, `图鉴里已经有「${input.name}」了，换个名称再保存`)
   const updated = await query(
-    `UPDATE skills SET name = ?, icon_text = ?, color = ?, category = ?, description = ?, updated_at = ?
+    `UPDATE skills SET name = ?, icon_text = ?, color = ?, category = ?, sect = ?, role_tag = ?, description = ?, updated_at = ?
      WHERE id = ? RETURNING id`,
-    [input.name, input.iconText, input.color, input.category, input.description, nowIso(), skillId],
+    [input.name, input.iconText, input.color, input.category, input.sect, input.roleTag, input.description, nowIso(), skillId],
   )
   if (!updated.length) throw new HttpError(404, '心法不存在')
   await writeAuditLog({
@@ -792,7 +810,7 @@ export async function handleUpdateSkill(req, res, body, skillId) {
     action: 'update_skill',
     targetType: 'skill',
     targetId: skillId,
-    detail: `编辑心法「${input.name}」`,
+    detail: `编辑心法「${input.name}」（${input.sect} · ${input.roleTag}）`,
   })
   sendJson(res, 200, { ok: true })
 }
