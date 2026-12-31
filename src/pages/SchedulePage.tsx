@@ -11,6 +11,7 @@ import {
   toDateKey,
 } from '../lib/dateUtils'
 import type { ResolvedSeat, ResolvedSession } from '../lib/scheduleUtils'
+import type { UserRole } from '../types/models'
 
 interface SchedulePageProps {
   /** 已解析好的场次（含席位、就位人数；包含已取消的场次，用于展示已取消记录） */
@@ -18,6 +19,8 @@ interface SchedulePageProps {
   /** 当前登录账号：决定每张卡片上能看到哪些操作按钮与「我的报名」归属 */
   currentUserId: number | null
   currentUsername: string | null
+  /** 当前登录账号角色：管理员可强制调整任意场次并看到「管理员调整」入口 */
+  currentRole: UserRole | null
   syncStatus: SyncStatus
   syncError: string
   /** 新建场次成功后，通知日程页跳到对应周并定位到该日期（nonce 用于让同一日期也能重复触发） */
@@ -45,6 +48,7 @@ export function SchedulePage({
   sessions,
   currentUserId,
   currentUsername,
+  currentRole,
   syncStatus,
   syncError,
   focusTarget,
@@ -140,7 +144,9 @@ export function SchedulePage({
       <div className="schedule-head">
         <div>
           <h2 className="schedule-head__title">日程安排</h2>
-          <p className="schedule-head__desc">点空席位可直接报名，创建人可编辑 / 取消 / 锁定自己的场次，数据实时同步给所有群友</p>
+          <p className="schedule-head__desc">
+            支持 2 / 3 / 5 / 10 / 25 人玩法：点空席位可直接报名，创建人可编辑 / 取消 / 锁定自己的场次，管理员可强制调整
+          </p>
         </div>
         <button type="button" className="btn btn--primary" onClick={onNewSession}>
           <span className="btn__plus" aria-hidden="true">
@@ -181,7 +187,7 @@ export function SchedulePage({
             剑
           </span>
           <strong>这一周还没有约战安排</strong>
-          <p>点击「新建场次」发起第一场三人约战，或者翻到其他周看看。</p>
+          <p>点击「新建场次」发起第一场约战，可选 2 / 3 / 5 / 10 / 25 人玩法并自定义实际人数。</p>
           <button type="button" className="btn btn--primary" onClick={onNewSession}>
             ＋ 新建场次
           </button>
@@ -205,6 +211,7 @@ export function SchedulePage({
                 session={session}
                 currentUserId={currentUserId}
                 currentUsername={currentUsername}
+                currentRole={currentRole}
                 onCopy={onCopySession}
                 onEdit={onEditSession}
                 onDelete={onDeleteSession}

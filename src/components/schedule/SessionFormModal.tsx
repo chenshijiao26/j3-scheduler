@@ -3,10 +3,15 @@ import { addDays, parseDateKey, toDateKey } from '../../lib/dateUtils'
 import { cx, getSeatLabel } from '../../lib/displayUtils'
 import type { ResolvedSession } from '../../lib/scheduleUtils'
 import { describeIdentityConflict, findIdentityConflict } from '../../lib/sessionRules'
-import type { GameIdentity, IdentitySkill, NewSessionInput, SeatDraft, Skill } from '../../types/models'
+import {
+  clampTeamSize,
+  findTeamMode,
+  groupTeamModesBySize,
+} from '../../lib/teamModes'
+import type { GameIdentity, IdentitySkill, NewSessionInput, SeatDraft, Skill, TeamModeKey } from '../../types/models'
 import { Modal } from '../common/Modal'
 
-/** 表单模式：新建 / 编辑（仅创建人）/ 复制（以原场次为模板新建一场） */
+/** 表单模式：新建 / 编辑（创建人或管理员）/ 复制（以原场次为模板新建一场） */
 export type SessionFormMode = 'create' | 'edit' | 'copy'
 
 interface SessionFormModalProps {
@@ -22,15 +27,11 @@ interface SessionFormModalProps {
   /** 用于冲突校验的场次列表（同一身份同一时间不能同时出现在两场进行中的约战里） */
   allSessions: ResolvedSession[]
   currentUsername: string
+  /** 管理员编辑他人场次时为 true：保留原创建身份并提示会标注「管理员调整」 */
+  creatorLocked: boolean
   onClose: () => void
   onSubmit: (input: NewSessionInput) => Promise<void>
 }
-
-const EMPTY_SEATS: [SeatDraft, SeatDraft, SeatDraft] = [
-  { identityId: null, skillId: null },
-  { identityId: null, skillId: null },
-  { identityId: null, skillId: null },
-]
 
 /** 常用时间段快捷填充 */
 const TIME_PRESETS = [
@@ -39,18 +40,24 @@ const TIME_PRESETS = [
   { label: '21:00–23:00', start: '21:00', end: '23:00' },
 ]
 
-/** 把原场次的席位转换成表单里的 SeatDraft 三元组 */
-function seatsFromSession(session: ResolvedSession): [SeatDraft, SeatDraft, SeatDraft] {
-  return [1, 2, 3].map((seatIndex) => {
-    const seat = session.seats.find((item) => item.seatIndex === seatIndex)
+/** 生成 count 个空席位草稿 */
+function createEmptySeats(count: number): SeatDraft[] {
+  return Array.from({ length: count }, () => ({ identityId: null, skillId: null }))
+}
+
+/** 把原场次的席位转换成表单草稿（按原场次实际队伍人数动态取前 N 个席位） */
+function seatsFromSession(session: ResolvedSession, teamSize: number): SeatDraft[] {
+  return Array.from({ length: teamSize }, (_, index) => {
+    const seat = session.seats.find((item) => item.seatIndex === index + 1)
     return { identityId: seat?.identity?.id ?? null, skillId: seat?.skill?.id ?? null }
-  }) as [SeatDraft, SeatDraft, SeatDraft]
+  })
 }
 
 /**
- * 场次表单弹窗（新建 / 编辑 / 复制共用，V2 阶段 2）。
+ * 场次表单弹窗（新建 / 编辑 / 复制共用，V2 阶段 3）。
  * 关键规则：
- *  - 场次记录创建账号与创建身份（创建身份只能从当前账号名下的身份里选）；
+ *  - 组队模式与动态人数：22PVP 固定 2 人；其余模式可自定义 2 ~ 上限；席位随人数动态生成（队员一 … 队员N）；
+ *  - 场次记录创建账号与创建身份（创建身份只能从当前账号名下的身份里选；管理员调整他人场次时保留原创建身份）；
  *  - 每个席位绑定「身份 + 该身份拥有的一个心法」；
  *  - 同一场约战内同一个身份只能出现一次（即使选不同心法也不行），已占用的身份在下拉里置灰并提示原因；
  *  - 同一身份在同一时间段不能同时参加两场进行中的约战。
@@ -64,6 +71,7 @@ export function SessionFormModal({
   myIdentities,
   allSessions,
   currentUsername,
+  creatorLocked,
   onClose,
   onSubmit,
 }: SessionFormModalProps) {
@@ -81,6 +89,7 @@ export function SessionFormModal({
 
   const identityById = useMemo(() => new Map(identities.map((item) => [item.id, item])), [identities])
   const skillById = useMemo(() => new Map(skills.map((item) => [item.id, item])), [skills])
+  const modeGroups = useMemo(() => groupTeamModesBySize(), [])
 
   /** 取某个身份拥有的心法对象列表 */
   function skillsForIdentity(identityId: number | null): Skill[] {
@@ -97,11 +106,28 @@ export function SessionFormModal({
       .sort((a, b) => a.id - b.id)
   }, [identities, sourceSession])
 
-  // 创建身份下拉：当前账号未归档的身份 + 编辑时原创建身份（即使已归档也可保留）
+  // 创建身份下拉：当前账号未归档的身份 + 编辑时原创建身份（即使已归档或属于他人，管理员调整时保留）
   const creatorOptions = useMemo(() => {
-    const keepArchivedId = sourceSession?.creator_identity_id ?? null
-    return myIdentities.filter((identity) => !identity.is_archived || identity.id === keepArchivedId)
-  }, [myIdentities, sourceSession])
+    const originalId = sourceSession?.creator_identity_id ?? null
+    if (creatorLocked) {
+      const original = originalId != null ? identities.find((item) => item.id === originalId) : null
+      if (original) return [original]
+      // 历史场次缺少原创建身份时，允许管理员用自己的未归档身份补上
+      return myIdentities.filter((identity) => !identity.is_archived)
+    }
+    const own = myIdentities.filter((identity) => !identity.is_archived || identity.id === originalId)
+    if (originalId != null && !own.some((item) => item.id === originalId)) {
+      const original = identities.find((item) => item.id === originalId)
+      if (original) return [original, ...own]
+    }
+    return own
+  }, [myIdentities, identities, sourceSession, creatorLocked])
+  const creatorSelectDisabled =
+    creatorOptions.length === 0 || (creatorLocked && sourceSession?.creator_identity_id != null)
+
+  // 初始组队模式与队伍人数（新建默认 33PVP 3 人；编辑 / 复制沿用原场次；历史场次缺失时回退）
+  const initialMode = findTeamMode(sourceSession?.mode)
+  const initialTeamSize = clampTeamSize(initialMode, sourceSession ? sourceSession.team_size : initialMode.maxSize)
 
   const [playDate, setPlayDate] = useState(() => {
     if (!sourceSession) return toDateKey(new Date())
@@ -114,21 +140,47 @@ export function SessionFormModal({
   const [startTime, setStartTime] = useState(sourceSession?.start_time ?? '19:00')
   const [endTime, setEndTime] = useState(sourceSession?.end_time ?? '21:00')
   const [note, setNote] = useState(sourceSession?.note ?? '')
+  const [modeKey, setModeKey] = useState<TeamModeKey>(initialMode.key)
+  const [teamSize, setTeamSize] = useState<number>(initialTeamSize)
+  const [seats, setSeats] = useState<SeatDraft[]>(() =>
+    sourceSession ? seatsFromSession(sourceSession, initialTeamSize) : createEmptySeats(initialTeamSize),
+  )
   const [creatorIdentityId, setCreatorIdentityId] = useState<number | null>(() => {
-    if (sourceSession?.creator_identity_id != null && creatorOptions.some((item) => item.id === sourceSession.creator_identity_id)) {
-      return sourceSession.creator_identity_id
-    }
+    const preferred = sourceSession?.creator_identity_id ?? null
+    if (preferred != null && creatorOptions.some((item) => item.id === preferred)) return preferred
     return creatorOptions[0]?.id ?? null
   })
-  const [seats, setSeats] = useState<[SeatDraft, SeatDraft, SeatDraft]>(() =>
-    sourceSession ? seatsFromSession(sourceSession) : (EMPTY_SEATS.map((seat) => ({ ...seat })) as [SeatDraft, SeatDraft, SeatDraft]),
-  )
   const [errorMessage, setErrorMessage] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
+  const currentMode = findTeamMode(modeKey)
+
+  /** 调整队伍人数并同步增删席位草稿（减少时截断后面的席位） */
+  function applyTeamSize(nextSize: number) {
+    setTeamSize(nextSize)
+    setSeats((previous) => {
+      if (nextSize === previous.length) return previous
+      if (nextSize < previous.length) return previous.slice(0, nextSize)
+      return [...previous, ...createEmptySeats(nextSize - previous.length)]
+    })
+  }
+
+  function handleModeChange(nextKey: TeamModeKey) {
+    setErrorMessage('')
+    const nextMode = findTeamMode(nextKey)
+    setModeKey(nextMode.key)
+    // 切换模式时按新玩法的标准人数重置席位：22PVP 固定 2 人，其余默认按该玩法上限人数（之后仍可在 2~上限 间自定义）
+    applyTeamSize(nextMode.maxSize)
+  }
+
+  function handleTeamSizeChange(rawSize: number) {
+    setErrorMessage('')
+    applyTeamSize(clampTeamSize(currentMode, rawSize))
+  }
+
   function updateSeat(index: number, patch: Partial<SeatDraft>) {
     setErrorMessage('')
-    setSeats((previous) => previous.map((seat, seatIndex) => (seatIndex === index ? { ...seat, ...patch } : seat)) as [SeatDraft, SeatDraft, SeatDraft])
+    setSeats((previous) => previous.map((seat, seatIndex) => (seatIndex === index ? { ...seat, ...patch } : seat)))
   }
 
   function handleIdentityChange(index: number, identityId: number | null) {
@@ -158,6 +210,7 @@ export function SessionFormModal({
     if (!playDate) return '请选择约战日期'
     if (!startTime || !endTime) return '请填写开始时间和结束时间'
     if (startTime >= endTime) return '结束时间必须晚于开始时间'
+    if (seats.length !== teamSize) return '席位数量与队伍人数不一致，请重新选择队伍人数'
     if (creatorIdentityId == null) return '请选择创建身份（可在「我的身份」中创建）'
 
     const usedIdentityIds = new Set<number>()
@@ -210,7 +263,7 @@ export function SessionFormModal({
     setErrorMessage('')
     setSubmitting(true)
     try {
-      await onSubmit({ playDate, startTime, endTime, note, creatorIdentityId, seats })
+      await onSubmit({ playDate, startTime, endTime, note, mode: modeKey, teamSize, creatorIdentityId, seats })
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : `${isEdit ? '保存场次' : '创建场次'}失败，请稍后重试`)
     } finally {
@@ -218,15 +271,19 @@ export function SessionFormModal({
     }
   }
 
-  const title = isEdit ? '编辑场次' : mode === 'copy' ? '复制场次' : '新建场次'
+  const title = isEdit ? (creatorLocked ? '管理员调整场次' : '编辑场次') : mode === 'copy' ? '复制场次' : '新建场次'
   const subtitle = isEdit
-    ? '只有创建人可以修改这场约战；保存后所有群友立即看到最新安排'
+    ? creatorLocked
+      ? '管理员调整他人场次会保留原创建身份，并在场次上标注「管理员调整」'
+      : '只有创建人或管理员可以修改这场约战；保存后所有群友立即看到最新安排'
     : mode === 'copy'
-      ? `以「${currentUsername}」的账号复制原场次内容，可调整后创建新约战`
+      ? `以「${currentUsername}」的账号复制原场次内容，可调整模式、人数与席位后创建新约战`
       : `以「${currentUsername}」的账号创建，保存后所有群友都能看到`
   const submitText = isEdit ? '保存修改' : mode === 'copy' ? '创建复制场次' : '创建场次'
   const submittingText = isEdit ? '正在保存…' : '正在创建…'
   const noCreatorIdentity = creatorIdentityId == null
+  const seatRangeText = `${getSeatLabel(1)} 至 ${getSeatLabel(teamSize)}`
+  const sizeOptions = Array.from({ length: currentMode.maxSize - 1 }, (_, index) => index + 2)
 
   return (
     <Modal
@@ -235,7 +292,7 @@ export function SessionFormModal({
       onClose={() => {
         if (!submitting) onClose()
       }}
-      width={680}
+      width={720}
       footer={
         <>
           <button type="button" className="btn btn--ghost" onClick={onClose} disabled={submitting}>
@@ -308,25 +365,82 @@ export function SessionFormModal({
           </div>
         </div>
 
+        {/* V2 阶段 3：组队模式 + 实际队伍人数（2 人模式固定 2 人，其余可自定义 2 ~ 上限） */}
+        <div className="form-row form-row--even">
+          <label className="form-field" htmlFor="session-mode">
+            <span className="form-field__label">组队模式</span>
+            <select
+              id="session-mode"
+              value={modeKey}
+              disabled={submitting}
+              onChange={(event) => handleModeChange(event.target.value as TeamModeKey)}
+            >
+              {modeGroups.map((group) => (
+                <optgroup key={group.groupSize} label={`${group.groupSize} 人玩法`}>
+                  {group.modes.map((modeOption) => (
+                    <option key={modeOption.key} value={modeOption.key}>
+                      {modeOption.name}
+                      {modeOption.fixedSize ? `（固定 ${modeOption.maxSize} 人）` : `（上限 ${modeOption.maxSize} 人）`}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <span className="form-hint">{currentMode.hint}</span>
+          </label>
+          <label className="form-field" htmlFor="session-team-size">
+            <span className="form-field__label">
+              {currentMode.fixedSize
+                ? `实际队伍人数（${currentMode.name} 固定 ${currentMode.maxSize} 人）`
+                : `实际队伍人数（2~${currentMode.maxSize} 人，可自定义）`}
+            </span>
+            <select
+              id="session-team-size"
+              value={teamSize}
+              disabled={submitting || currentMode.fixedSize}
+              onChange={(event) => handleTeamSizeChange(Number(event.target.value))}
+            >
+              {sizeOptions.map((size) => (
+                <option key={size} value={size}>
+                  {size} 人（{getSeatLabel(1)} 至 {getSeatLabel(size)}）
+                </option>
+              ))}
+            </select>
+            <span className="form-hint">
+              {currentMode.fixedSize
+                ? '该模式不支持自定义人数，席位固定为 2 个'
+                : `将按 ${teamSize} 人动态生成 ${teamSize} 个席位，可随时改人数重新生成`}
+            </span>
+          </label>
+        </div>
+
         <div className="form-row form-row--even">
           <label className="form-field" htmlFor="session-creator-identity">
-            <span className="form-field__label">创建身份（记录在「由 XX 创建」里）</span>
+            <span className="form-field__label">
+              {creatorLocked && sourceSession?.creator_identity_id != null
+                ? '创建身份（管理员调整保留原创建身份）'
+                : '创建身份（记录在「由 XX 创建」里）'}
+            </span>
             <select
               id="session-creator-identity"
               value={creatorIdentityId ?? ''}
-              disabled={submitting || creatorOptions.length === 0}
+              disabled={submitting || creatorSelectDisabled}
               onChange={(event) => {
                 setErrorMessage('')
                 setCreatorIdentityId(event.target.value ? Number(event.target.value) : null)
               }}
             >
               {creatorOptions.length === 0 && <option value="">你还没有游戏身份</option>}
-              {creatorOptions.map((identity) => (
-                <option key={identity.id} value={identity.id}>
-                  {identity.nickname}
-                  {identity.is_archived ? '（已归档）' : identity.server_name ? ` · ${identity.server_name}` : ''}
-                </option>
-              ))}
+              {creatorOptions.map((identity) => {
+                const isOwn = myIdentities.some((item) => item.id === identity.id)
+                return (
+                  <option key={identity.id} value={identity.id}>
+                    {identity.nickname}
+                    {identity.is_archived ? '（已归档）' : identity.server_name ? ` · ${identity.server_name}` : ''}
+                    {creatorLocked || !isOwn ? ' · 原创建身份' : ''}
+                  </option>
+                )
+              })}
             </select>
           </label>
           <label className="form-field" htmlFor="session-note">
@@ -349,8 +463,10 @@ export function SessionFormModal({
         )}
 
         <div className="form-field">
-          <span className="form-field__label">三个席位的身份与心法（可暂空，之后由群友报名；同一身份一场约战只能上场一次）</span>
-          <div className="seat-form-list">
+          <span className="form-field__label">
+            {teamSize} 个席位的身份与心法（{seatRangeText}，可暂空由群友报名；同一身份一场约战只能上场一次）
+          </span>
+          <div className={cx('seat-form-list', teamSize >= 8 && 'seat-form-list--scroll')}>
             {seats.map((seat, index) => {
               const ownedSkills = skillsForIdentity(seat.identityId)
               const currentIdentity = seat.identityId != null ? identityById.get(seat.identityId) : null
