@@ -96,7 +96,7 @@ Restart=always
 | `PORT` | `3000` | 服务监听端口（发布平台自动注入） |
 | `DATABASE_DRIVER` | `sqlite` | `sqlite`（默认）或 `postgres` |
 | `DATABASE_PATH` | `data/j3-scheduler.sqlite` | SQLite 文件路径 |
-| `DATABASE_URL` | 空 | PostgreSQL 连接串，驱动为 `postgres` 时必填 |
+| `DATABASE_URL` | 空 | PostgreSQL 连接串，驱动为 `postgres` 时必填（选用时先 `npm install pg`，默认 SQLite 无需安装） |
 | `ADMIN_USERNAME` | `admin` | 默认超级管理员用户名（不存在时才创建） |
 | `ADMIN_PASSWORD` | `74480336` | 默认超级管理员初始密码，首次登录强制修改 |
 | `DEFAULT_RESET_PASSWORD` | `74480336` | 管理员重置用户密码后的初始密码，用户下次登录强制修改 |
@@ -293,7 +293,7 @@ V1 的云数据库 RLS 为「anon 只读 + authenticated 可写」，匿名可�
 1. V1 的 5 张表（队友、心法、擅长关联、场次、席位）已导出到 `server/db/seed-data.json`（`play_date` 归一为 `YYYY-MM-DD`）。
 2. 首次启动 `npm run migrate` 或 `npm start` 时，若 `skills` / `teammates` 均为空，自动按原主键导入，保持外键引用一致；PostgreSQL 下自动把自增序列推到最大值。
 3. 若目标库已有数据，导入会跳过，不覆盖现有内容。
-4. 迁移到外部 PostgreSQL：设置 `DATABASE_DRIVER=postgres` 与 `DATABASE_URL`，执行 `npm run migrate` 即按 `001_initial.postgres.sql` 建表并导入。
+4. 迁移到外部 PostgreSQL（可选）：先 `npm install pg`，再设置 `DATABASE_DRIVER=postgres` 与 `DATABASE_URL`，执行 `npm run migrate` 即按 `001_initial.postgres.sql` 建表并导入。
 
 ### 从 V1 仓库代码切换到 V2
 

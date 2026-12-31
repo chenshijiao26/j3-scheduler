@@ -9,10 +9,7 @@
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import pg from 'pg'
 import { config } from '../config.mjs'
-
-const { Pool } = pg
 
 let sqlite = null
 let pool = null
@@ -23,11 +20,18 @@ function toPostgresSql(sql) {
   return sql.replace(/\?/g, () => `$${++index}`)
 }
 
-/** 初始化连接：建好 SQLite 数据目录，或创建 Postgres 连接池 */
-export function initDatabase() {
+/** 初始化连接：建好 SQLite 数据目录，或按需加载 pg 创建 Postgres 连接池 */
+export async function initDatabase() {
   if (config.dbDriver === 'postgres') {
     if (!config.databaseUrl) throw new Error('已选择 postgres 驱动，但未提供 DATABASE_URL')
-    pool = new Pool({ connectionString: config.databaseUrl })
+    // PostgreSQL 驱动是可选依赖：仅自托管选择 postgres 时执行 npm install pg，默认部署零外部依赖
+    let pg
+    try {
+      pg = (await import('pg')).default
+    } catch {
+      throw new Error('已选择 postgres 驱动，请先安装依赖：npm install pg')
+    }
+    pool = new pg.Pool({ connectionString: config.databaseUrl })
     return 'postgres'
   }
   if (config.dbDriver !== 'sqlite') throw new Error(`不支持的数据库驱动：${config.dbDriver}`)

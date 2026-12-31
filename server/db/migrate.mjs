@@ -92,7 +92,7 @@ export async function importV1Seed() {
 }
 
 export async function runMigrations() {
-  const driver = initDatabase()
+  const driver = await initDatabase()
   await applySchema(driver)
   const createdAdmin = await ensureDefaultAdmin()
   const imported = await importV1Seed()
