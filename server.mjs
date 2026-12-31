@@ -1,16 +1,47 @@
 /**
- * 生产静态服务：把 vite build 生成的 dist/ 目录跑在 $PORT 端口上。
- * 仅用于发布环境（sites 部署），本地开发请使用 npm run dev。
+ * 生产服务入口：单端口同时提供自建后端 API 与 Vite 构建产物。
+ * 启动顺序：数据库迁移（幂等）→ 创建默认超级管理员 → 导入 V1 数据（仅空库）→ 监听 $PORT。
+ *
+ * 本地开发：npm run dev（Vite） + npm run dev:server（API，端口 3001）
+ * 生产/自托管：npm start（build + node server.mjs，监听 PORT，默认 3000）
  */
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { config } from './server/config.mjs'
+import { HttpError, readJson, sendJson } from './server/http.mjs'
+import { requireAuth } from './server/auth/session.mjs'
+import { runMigrations } from './server/db/migrate.mjs'
+import {
+  handleChangePassword,
+  handleLogin,
+  handleLogout,
+  handleMe,
+  handleRegister,
+} from './server/routes/authRoutes.mjs'
+import {
+  handleBootstrap,
+  handleCancelSignup,
+  handleCreateSession,
+  handleCreateSkill,
+  handleCreateTeammate,
+  handleDeleteSession,
+  handleDeleteTeammate,
+  handleSetSessionLock,
+  handleSetSessionStatus,
+  handleSignUpSeat,
+  handleUpdateSession,
+  handleUpdateSignupSkill,
+  handleUpdateSkill,
+  handleUpdateTeammate,
+} from './server/routes/appRoutes.mjs'
+import { handleDeleteUser, handleListUsers, handleUpdateUser } from './server/routes/adminRoutes.mjs'
 
 const projectRoot = resolve(fileURLToPath(new URL('.', import.meta.url)))
 const distDir = join(projectRoot, 'dist')
-const port = Number(process.env.PORT) || 4173
+const indexFile = join(distDir, 'index.html')
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -29,42 +60,144 @@ const MIME_TYPES = {
   '.ttf': 'font/ttf',
 }
 
-const indexFile = join(distDir, 'index.html')
-
 async function sendFile(res, filePath) {
   const body = await readFile(filePath)
   const type = MIME_TYPES[extname(filePath).toLowerCase()] || 'application/octet-stream'
   const isHtml = extname(filePath).toLowerCase() === '.html'
   res.writeHead(200, {
     'Content-Type': type,
-    // 带哈希的静态资源可以长缓存；index.html 每次校验，保证发布后立刻生效
     'Cache-Control': isHtml ? 'no-cache' : 'public, max-age=31536000, immutable',
   })
   res.end(body)
 }
 
+/** 业务 API 路由表：除登录 / 注册 / me 外，全部先过 requireAuth */
+async function handleApi(req, res, url) {
+  const method = req.method || 'GET'
+  const path = url.pathname.replace(/\/+$/, '') || '/'
+  let body = {}
+
+  // 公开认证接口：只处理登录态本身，不读取任何业务数据
+  if (path === '/api/auth/me' && method === 'GET') return handleMe(req, res)
+  if (path === '/api/auth/login' && method === 'POST') {
+    body = await readJson(req)
+    return handleLogin(req, res, body)
+  }
+  if (path === '/api/auth/register' && method === 'POST') {
+    body = await readJson(req)
+    return handleRegister(req, res, body)
+  }
+  if (path === '/api/auth/logout' && method === 'POST') return handleLogout(req, res)
+
+  // 其余所有 API（含业务数据 + 管理后台）统一强制登录校验，未登录返回 401
+  req.authUser = await requireAuth(req)
+  if (path === '/api/auth/change-password' && method === 'POST') {
+    body = await readJson(req)
+    return handleChangePassword(req, res, body)
+  }
+  if (path === '/api/bootstrap' && method === 'GET') return handleBootstrap(req, res)
+
+  // 管理员接口
+  if (path === '/api/admin/users' && method === 'GET') return handleListUsers(req, res)
+  let match = /^\/api\/admin\/users\/(\d+)$/.exec(path)
+  if (match) {
+    if (method === 'PATCH') {
+      body = await readJson(req)
+      return handleUpdateUser(req, res, body, Number(match[1]))
+    }
+    if (method === 'DELETE') return handleDeleteUser(req, res, {}, Number(match[1]))
+  }
+
+  // 场次与席位
+  if (path === '/api/sessions' && method === 'POST') {
+    body = await readJson(req)
+    return handleCreateSession(req, res, body)
+  }
+  match = /^\/api\/sessions\/(\d+)$/.exec(path)
+  if (match) {
+    if (method === 'PUT') {
+      body = await readJson(req)
+      return handleUpdateSession(req, res, body, Number(match[1]))
+    }
+    if (method === 'DELETE') return handleDeleteSession(req, res, {}, Number(match[1]))
+  }
+  match = /^\/api\/sessions\/(\d+)\/status$/.exec(path)
+  if (match && method === 'PATCH') {
+    body = await readJson(req)
+    return handleSetSessionStatus(req, res, body, Number(match[1]))
+  }
+  match = /^\/api\/sessions\/(\d+)\/lock$/.exec(path)
+  if (match && method === 'PATCH') {
+    body = await readJson(req)
+    return handleSetSessionLock(req, res, body, Number(match[1]))
+  }
+  match = /^\/api\/sessions\/(\d+)\/seats\/(\d+)\/signup$/.exec(path)
+  if (match && method === 'POST') {
+    body = await readJson(req)
+    return handleSignUpSeat(req, res, body, Number(match[1]), Number(match[2]))
+  }
+  match = /^\/api\/seats\/(\d+)\/skill$/.exec(path)
+  if (match && method === 'PATCH') {
+    body = await readJson(req)
+    return handleUpdateSignupSkill(req, res, body, Number(match[1]))
+  }
+  match = /^\/api\/seats\/(\d+)\/signup$/.exec(path)
+  if (match && method === 'DELETE') return handleCancelSignup(req, res, {}, Number(match[1]))
+
+  // 队友名册
+  if (path === '/api/teammates' && method === 'POST') {
+    body = await readJson(req)
+    return handleCreateTeammate(req, res, body)
+  }
+  match = /^\/api\/teammates\/(\d+)$/.exec(path)
+  if (match) {
+    if (method === 'PUT') {
+      body = await readJson(req)
+      return handleUpdateTeammate(req, res, body, Number(match[1]))
+    }
+    if (method === 'DELETE') return handleDeleteTeammate(req, res, {}, Number(match[1]))
+  }
+
+  // 心法图鉴
+  if (path === '/api/skills' && method === 'POST') {
+    body = await readJson(req)
+    return handleCreateSkill(req, res, body)
+  }
+  match = /^\/api\/skills\/(\d+)$/.exec(path)
+  if (match && method === 'PUT') {
+    body = await readJson(req)
+    return handleUpdateSkill(req, res, body, Number(match[1]))
+  }
+
+  throw new HttpError(404, '接口不存在')
+}
+
+const migrationResult = await runMigrations()
+console.log(`[j3-scheduler] db=${migrationResult.driver} 默认管理员新建=${migrationResult.createdAdmin} V1数据导入=${migrationResult.imported}`)
+
 const server = createServer(async (req, res) => {
   try {
+    const url = new URL(req.url || '/', 'http://localhost')
+    if (url.pathname.startsWith('/api/')) {
+      await handleApi(req, res, url)
+      return
+    }
+
     if (!existsSync(indexFile)) {
       res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' })
       res.end('dist/index.html 不存在，请先执行 npm run build')
       return
     }
 
-    const url = new URL(req.url || '/', 'http://localhost')
     const unsafePath = decodeURIComponent(url.pathname)
-    // 规范化路径，禁止跳出 dist 目录
     const relativePath = normalize(unsafePath).replace(/^([/\\])+/, '')
-    let filePath = join(distDir, relativePath)
-
+    const filePath = join(distDir, relativePath)
     if (filePath !== distDir && !filePath.startsWith(distDir + sep)) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
       res.end('Forbidden')
       return
     }
 
-    // 请求的是存在的静态文件就直接返回；带哈希的 /assets/* 找不到时返回 404；
-    // 其余路径回退到 index.html（单页应用）
     let target = indexFile
     if (relativePath) {
       const candidateStats = await stat(filePath).catch(() => null)
@@ -78,11 +211,18 @@ const server = createServer(async (req, res) => {
     }
     await sendFile(res, target)
   } catch (error) {
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
-    res.end(`服务器内部错误：${error instanceof Error ? error.message : '未知错误'}`)
+    const status = error instanceof HttpError ? error.status : 500
+    const message =
+      error instanceof HttpError
+        ? error.message
+        : error?.code === '23505'
+          ? '数据重复，请检查用户名或名称是否已存在'
+          : `服务器内部错误：${error instanceof Error ? error.message : '未知错误'}`
+    if (status >= 500) console.error('[api]', error)
+    sendJson(res, status, { error: message })
   }
 })
 
-server.listen(port, '0.0.0.0', () => {
-  console.log(`[j3-scheduler] static server listening on http://0.0.0.0:${port}`)
+server.listen(config.port, '0.0.0.0', () => {
+  console.log(`[j3-scheduler] server listening on http://0.0.0.0:${config.port}`)
 })

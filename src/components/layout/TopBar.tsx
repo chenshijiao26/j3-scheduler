@@ -1,7 +1,7 @@
-import type { AuthStatus } from '../../hooks/useAuthSession'
+import { POLL_INTERVAL_MS } from '../../lib/apiClient'
 import type { SyncStatus } from '../../hooks/useScheduleData'
-import type { Teammate } from '../../types/models'
-import { IdentityPicker } from '../identity/IdentityPicker'
+import type { AuthUser } from '../../types/models'
+import { AccountMenu } from './AccountMenu'
 
 export interface ScheduleStats {
   /** 未取消的约战场次数 */
@@ -19,14 +19,9 @@ interface TopBarProps {
   syncStatus: SyncStatus
   lastSyncedAt: number | null
   onRetrySync: () => void
-  currentNickname: string
-  teammates: Teammate[]
-  identityOpen: boolean
-  onIdentityOpenChange: (open: boolean) => void
-  authStatus: AuthStatus
-  authUserLabel: string | null
-  onSelectNickname: (nickname: string) => void
-  onRequestLogin: () => void
+  user: AuthUser
+  onOpenAdmin: () => void
+  onChangePassword: () => void
   onSignOut: () => void
 }
 
@@ -37,28 +32,21 @@ const STAT_ITEMS: Array<{ key: keyof ScheduleStats; label: string; hint: string 
   { key: 'skills', label: '心法', hint: '心法图鉴数量' },
 ]
 
-/**
- * 顶部栏：左侧站点标题与副标题，右侧当前身份入口、4 个实时统计数字与同步状态。
- * 对应需求：一、整体页面与视觉布局 · 1. 顶部栏。
- */
+/** 顶部栏：站点标题、账号入口、4 个实时统计与同步状态 */
 export function TopBar({
   stats,
   syncStatus,
   lastSyncedAt,
   onRetrySync,
-  currentNickname,
-  teammates,
-  identityOpen,
-  onIdentityOpenChange,
-  authStatus,
-  authUserLabel,
-  onSelectNickname,
-  onRequestLogin,
+  user,
+  onOpenAdmin,
+  onChangePassword,
   onSignOut,
 }: TopBarProps) {
   const lastSyncText = lastSyncedAt
     ? new Date(lastSyncedAt).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })
     : null
+  const pollSeconds = Math.round(POLL_INTERVAL_MS / 1000)
 
   return (
     <header className="topbar">
@@ -74,15 +62,10 @@ export function TopBar({
         </div>
 
         <div className="topbar__right">
-          <IdentityPicker
-            open={identityOpen}
-            onOpenChange={onIdentityOpenChange}
-            currentNickname={currentNickname}
-            teammates={teammates}
-            authStatus={authStatus}
-            authUserLabel={authUserLabel}
-            onSelectNickname={onSelectNickname}
-            onRequestLogin={onRequestLogin}
+          <AccountMenu
+            user={user}
+            onOpenAdmin={onOpenAdmin}
+            onChangePassword={onChangePassword}
             onSignOut={onSignOut}
           />
 
@@ -103,7 +86,7 @@ export function TopBar({
           ) : (
             <span
               className={`sync-badge ${syncStatus === 'loading' ? 'sync-badge--loading' : 'sync-badge--ok'}`}
-              title={lastSyncText ? `上次同步：${lastSyncText}，每 10 秒自动刷新` : '正在与云端同步数据'}
+              title={lastSyncText ? `上次同步：${lastSyncText}，每 ${pollSeconds} 秒自动刷新` : '正在同步数据'}
             >
               <i aria-hidden="true" />
               {syncStatus === 'loading' ? '正在同步…' : '已同步·群友可见'}

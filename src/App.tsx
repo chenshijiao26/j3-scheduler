@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { LoginModal } from './components/auth/LoginModal'
+import { ChangePasswordModal } from './components/auth/ChangePasswordModal'
 import { ConfirmDialog } from './components/common/ConfirmDialog'
 import { TabNav } from './components/layout/TabNav'
 import { TopBar, type ScheduleStats } from './components/layout/TopBar'
@@ -9,7 +9,6 @@ import { SeatSignupModal } from './components/schedule/SeatSignupModal'
 import { SessionFormModal } from './components/schedule/SessionFormModal'
 import { SkillFormModal } from './components/skills/SkillFormModal'
 import { useAuthSession } from './hooks/useAuthSession'
-import { useCurrentIdentity } from './hooks/useCurrentIdentity'
 import { useScheduleData } from './hooks/useScheduleData'
 import { getSeatLabel } from './lib/displayUtils'
 import { buildSkillMap, formatSessionDateLabel, getTeammateSkills, groupSkillIdsByTeammate } from './lib/rosterUtils'
@@ -21,6 +20,8 @@ import {
   isSessionLocked,
   isTeammateSeatedInSession,
 } from './lib/sessionRules'
+import { AdminPage } from './pages/AdminPage'
+import { LoginPage } from './pages/LoginPage'
 import { RosterPage } from './pages/RosterPage'
 import { SchedulePage } from './pages/SchedulePage'
 import { SkillCatalogPage } from './pages/SkillCatalogPage'
@@ -55,17 +56,16 @@ type SessionFormState =
 type SignupTarget = { mode: 'signup' | 'adjust'; session: ResolvedSession; seat: ResolvedSeat }
 
 /**
- * 应用根组件：负责把「身份 / 登录态 / 云端数据」三份状态串起来，
- * 并按当前标签页渲染对应页面（日程 / 队友名册 / 心法图鉴）。
+ * 应用根组件（V2 阶段 1：自建账号登录墙 + 管理后台）。
  *
- * 第三阶段的协作权限（创建人才能编辑 / 删除 / 取消 / 锁定，报名者才能调整 / 取消自己的席位）
- * 统一在这里做业务层校验；页面只负责渲染有权限看到的按钮。
+ * 未登录时只渲染 LoginPage，不发起任何业务数据请求；登录后由服务端 Cookie 鉴权，
+ * 业务昵称暂时与登录用户名保持一致（阶段 2 将改为「每个用户多个游戏身份」）。
+ * 第三阶段协作权限（创建人才能编辑 / 删除 / 取消 / 锁定，报名者才能调整 / 取消自己的席位）
+ * 由页面与服务端共同校验。
  */
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('schedule')
-  const [identityOpen, setIdentityOpen] = useState(false)
-  const [loginModalOpen, setLoginModalOpen] = useState(false)
-  const [loginReason, setLoginReason] = useState<string | null>(null)
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false)
   // 场次表单弹窗（新建 / 编辑 / 复制共用）
   const [sessionForm, setSessionForm] = useState<SessionFormState>(null)
   // 删除 / 取消确认弹窗
@@ -88,8 +88,8 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null)
 
   const auth = useAuthSession()
-  const identity = useCurrentIdentity()
-  const scheduleData = useScheduleData()
+  const authenticated = auth.status === 'authenticated' && auth.user !== null
+  const scheduleData = useScheduleData(authenticated)
   const { sessions, teammates, teammateSkills, skills, status, errorMessage, lastSyncedAt, reload, retry } = scheduleData
 
   /** 顶部轻提示 */
@@ -104,6 +104,11 @@ export default function App() {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
     }
   }, [])
+
+  // 管理员重置密码 / 默认超级管理员首次登录后强制修改密码
+  useEffect(() => {
+    if (auth.user?.mustChangePassword) setChangePasswordOpen(true)
+  }, [auth.user?.mustChangePassword])
 
   // 把场次与队友 / 心法关联起来，得到卡片直接可用的展示数据（包含已取消场次，供日程页展示）
   const resolvedSessions = useMemo(() => resolveSessions(sessions, teammates, skills), [sessions, teammates, skills])
@@ -125,147 +130,83 @@ export default function App() {
     [activeSessions, teammates.length, skills.length],
   )
 
-  const authUserLabel = auth.session?.user
-    ? auth.session.user.name || auth.session.user.email || '已登录'
-    : null
-
-  /** 打开云服务登录弹窗（已登录时直接忽略） */
-  const requestLogin = useCallback(
-    (reason?: string) => {
-      if (auth.status === 'authenticated') return
-      if (auth.status === 'initializing') {
-        showToast('正在恢复登录状态，请稍候再试')
-        return
-      }
-      setLoginReason(reason ?? null)
-      setLoginModalOpen(true)
-    },
-    [auth.status, showToast],
-  )
-
-  /**
-   * 写操作共用的登录检查：云端策略只允许已登录（authenticated）用户写入，
-   * 未登录时先弹出免密登录并返回 false。
-   */
-  const ensureSignedIn = useCallback(
-    (reason: string): boolean => {
-      if (auth.status === 'authenticated') return true
-      requestLogin(reason)
-      return false
-    },
-    [auth.status, requestLogin],
-  )
-
-  /**
-   * 写操作共用的群友身份检查：创建人 / 报名人都依赖当前昵称，
-   * 还没有选择昵称时弹出右上角身份入口并返回 null。
-   */
-  const ensureIdentity = useCallback(
-    (prompt?: string): string | null => {
-      if (identity.hasIdentity) return identity.currentNickname
-      setIdentityOpen(true)
-      showToast(prompt ?? '请先在右上角选择或填写你的群友昵称')
-      return null
-    },
-    [identity.currentNickname, identity.hasIdentity, showToast],
-  )
-
-  const handleSelectNickname = useCallback(
-    (nickname: string) => {
-      identity.setCurrentNickname(nickname)
-      showToast(`当前身份已切换为「${nickname}」`)
-    },
-    [identity, showToast],
-  )
+  const currentNickname = auth.user?.username ?? ''
+  const isAdmin = auth.user?.role === 'admin' || auth.user?.role === 'super_admin'
 
   const handleSignOut = useCallback(async () => {
     try {
-      await auth.signOut()
-      showToast('已退出云服务登录，当前为只读状态')
+      await auth.logout()
+      setActiveTab('schedule')
+      setChangePasswordOpen(false)
+      showToast('已退出登录')
     } catch {
       showToast('退出登录失败，请稍后重试')
     }
   }, [auth, showToast])
 
+  const handleChangeTab = useCallback(
+    (tab: TabKey) => {
+      if (tab === 'admin' && !isAdmin) return
+      setActiveTab(tab)
+    },
+    [isAdmin],
+  )
+
   /* ------------------------------ 日程：新建 / 编辑 / 复制 / 删除 / 取消 / 锁定 ------------------------------ */
 
-  /**
-   * 点击「新建场次」：
-   *  1. 还没有群友身份 → 弹出右上角身份选择；
-   *  2. 还没有云服务登录 → 弹出免密登录弹窗（云端只允许已登录用户写入）；
-   *  3. 条件都满足 → 打开新建场次表单。
-   */
+  /** 新建场次：所有已登录用户都可以发起约战，创建人由服务端按登录账号写入 */
   const handleNewSession = useCallback(() => {
-    if (!ensureIdentity()) return
-    if (!ensureSignedIn('创建场次需要先完成一次免密登录，登录后即可把安排保存到云端。')) return
     setSessionForm({ mode: 'create' })
-  }, [ensureIdentity, ensureSignedIn])
+  }, [])
 
   /** 复制场次：所有群友都可以用现有场次当模板发起新约战（创建人变成自己） */
-  const handleCopySession = useCallback(
-    (session: ResolvedSession) => {
-      if (!ensureIdentity()) return
-      if (!ensureSignedIn('复制场次需要先完成一次免密登录，保存后所有群友都能看到。')) return
-      setSessionForm({ mode: 'copy', session })
-    },
-    [ensureIdentity, ensureSignedIn],
-  )
+  const handleCopySession = useCallback((session: ResolvedSession) => {
+    setSessionForm({ mode: 'copy', session })
+  }, [])
 
   /** 编辑场次：只有创建人可见、可操作；这里再次校验创建人身份 */
   const handleEditSession = useCallback(
     (session: ResolvedSession) => {
-      const nickname = ensureIdentity()
-      if (!nickname) return
-      if (!isSessionCreator(session, nickname)) {
+      if (!isSessionCreator(session, currentNickname)) {
         showToast('只有这场约战的创建人才能编辑')
         return
       }
-      if (!ensureSignedIn('编辑场次需要先完成一次免密登录。')) return
       setSessionForm({ mode: 'edit', session })
     },
-    [ensureIdentity, ensureSignedIn, showToast],
+    [currentNickname, showToast],
   )
 
   /** 删除场次：只有创建人可见、可操作；先打开二次确认 */
   const handleDeleteSession = useCallback(
     (session: ResolvedSession) => {
-      const nickname = ensureIdentity()
-      if (!nickname) return
-      if (!isSessionCreator(session, nickname)) {
+      if (!isSessionCreator(session, currentNickname)) {
         showToast('只有这场约战的创建人才能删除')
         return
       }
-      if (!ensureSignedIn('删除场次需要先完成一次免密登录。')) return
       setDeletingSession(session)
     },
-    [ensureIdentity, ensureSignedIn, showToast],
+    [currentNickname, showToast],
   )
 
   /** 取消场次：只有创建人可见、可操作；先打开二次确认 */
   const handleCancelSession = useCallback(
     (session: ResolvedSession) => {
-      const nickname = ensureIdentity()
-      if (!nickname) return
-      if (!isSessionCreator(session, nickname)) {
+      if (!isSessionCreator(session, currentNickname)) {
         showToast('只有这场约战的创建人才能取消场次')
         return
       }
-      if (!ensureSignedIn('取消场次需要先完成一次免密登录。')) return
       setCancellingSession(session)
     },
-    [ensureIdentity, ensureSignedIn, showToast],
+    [currentNickname, showToast],
   )
 
   /** 恢复已取消的场次：只有创建人可操作 */
   const handleRestoreSession = useCallback(
     async (session: ResolvedSession) => {
-      const nickname = ensureIdentity()
-      if (!nickname) return
-      if (!isSessionCreator(session, nickname)) {
+      if (!isSessionCreator(session, currentNickname)) {
         showToast('只有这场约战的创建人才能恢复场次')
         return
       }
-      if (!ensureSignedIn('恢复场次需要先完成一次免密登录。')) return
       try {
         await setSessionStatus(session.id, 'active')
         showToast('场次已恢复，群友可以继续报名了')
@@ -274,19 +215,16 @@ export default function App() {
         showToast(error instanceof Error ? error.message : '恢复场次失败，请稍后重试')
       }
     },
-    [ensureIdentity, ensureSignedIn, reload, showToast],
+    [currentNickname, reload, showToast],
   )
 
   /** 锁定 / 解除锁定排班：只有创建人可操作；锁定后报名者不能再自行取消 / 调整席位 */
   const handleToggleLockSession = useCallback(
     async (session: ResolvedSession) => {
-      const nickname = ensureIdentity()
-      if (!nickname) return
-      if (!isSessionCreator(session, nickname)) {
+      if (!isSessionCreator(session, currentNickname)) {
         showToast('只有这场约战的创建人才能锁定排班')
         return
       }
-      if (!ensureSignedIn('锁定排班需要先完成一次免密登录。')) return
       const nextLocked = !isSessionLocked(session)
       try {
         await setSessionLock(session.id, nextLocked)
@@ -300,24 +238,20 @@ export default function App() {
         showToast(error instanceof Error ? error.message : '操作失败，请稍后重试')
       }
     },
-    [ensureIdentity, ensureSignedIn, reload, showToast],
+    [currentNickname, reload, showToast],
   )
 
   /**
    * 提交场次表单（新建 / 编辑 / 复制共用）：
-   *  - create：创建人 = 当前群友昵称；
-   *  - copy：同样以当前群友昵称作为新场次的创建人；
+   *  - create / copy：创建人服务端自动记为当前登录用户名；
    *  - edit：再次校验创建人身份，只有创建人能保存修改。
    */
   const handleSubmitSessionForm = useCallback(
     async (input: NewSessionInput) => {
       if (!sessionForm) return
-      const nickname = ensureIdentity()
-      if (!nickname) throw new Error('请先选择你的群友昵称')
-
       if (sessionForm.mode === 'edit') {
         const { session } = sessionForm
-        if (!isSessionCreator(session, nickname)) throw new Error('只有这场约战的创建人才能编辑')
+        if (!isSessionCreator(session, currentNickname)) throw new Error('只有这场约战的创建人才能编辑')
         await updateSession(session.id, input)
         setSessionForm(null)
         setFocusTarget({ dateKey: input.playDate, nonce: Date.now() })
@@ -326,14 +260,14 @@ export default function App() {
         return
       }
 
-      const creatorTeammate = teammates.find((teammate) => teammate.nickname === nickname) ?? null
-      await createSession(input, nickname, creatorTeammate?.id ?? null)
+      const creatorTeammate = teammates.find((teammate) => teammate.nickname === currentNickname) ?? null
+      await createSession(input, currentNickname, creatorTeammate?.id ?? null)
       setSessionForm(null)
       setFocusTarget({ dateKey: input.playDate, nonce: Date.now() })
       showToast(sessionForm.mode === 'copy' ? '已复制并创建新场次，已同步给所有群友' : '场次已创建，已同步给所有群友')
       await reload()
     },
-    [sessionForm, ensureIdentity, teammates, reload, showToast],
+    [sessionForm, currentNickname, teammates, reload, showToast],
   )
 
   /** 确认删除场次 */
@@ -341,7 +275,7 @@ export default function App() {
     if (!deletingSession) return
     setSessionBusy(true)
     try {
-      if (!isSessionCreator(deletingSession, identity.currentNickname)) {
+      if (!isSessionCreator(deletingSession, currentNickname)) {
         throw new Error('只有这场约战的创建人才能删除')
       }
       await deleteSession(deletingSession.id)
@@ -353,14 +287,14 @@ export default function App() {
     } finally {
       setSessionBusy(false)
     }
-  }, [deletingSession, identity.currentNickname, reload, showToast])
+  }, [deletingSession, currentNickname, reload, showToast])
 
   /** 确认取消场次（标记为已取消，不删数据） */
   const handleConfirmCancelSession = useCallback(async () => {
     if (!cancellingSession) return
     setSessionBusy(true)
     try {
-      if (!isSessionCreator(cancellingSession, identity.currentNickname)) {
+      if (!isSessionCreator(cancellingSession, currentNickname)) {
         throw new Error('只有这场约战的创建人才能取消场次')
       }
       await setSessionStatus(cancellingSession.id, 'cancelled')
@@ -372,32 +306,26 @@ export default function App() {
     } finally {
       setSessionBusy(false)
     }
-  }, [cancellingSession, identity.currentNickname, reload, showToast])
+  }, [cancellingSession, currentNickname, reload, showToast])
 
   /* ------------------------------ 席位：空位报名 / 报名者调整 / 取消 ------------------------------ */
 
-  /** 点击空席位：校验昵称、登录与名册资料后打开报名弹窗 */
+  /** 点击空席位：校验名册资料后打开报名弹窗 */
   const handleSignupSeat = useCallback(
     (session: ResolvedSession, seat: ResolvedSeat) => {
-      const nickname = ensureIdentity()
-      if (!nickname) return
-      if (!ensureSignedIn('报名空席位需要先完成一次免密登录，报名后所有群友都能看到。')) return
-      const teammate = teammates.find((item) => item.nickname === nickname)
+      const teammate = teammates.find((item) => item.nickname === currentNickname)
       if (!teammate) {
-        showToast(`「${nickname}」还不在队友名册里，请先到「队友名册」新增自己后再报名`)
+        showToast(`「${currentNickname}」还不在队友名册里，请先到「队友名册」新增自己后再报名`)
         return
       }
       setSignupTarget({ mode: 'signup', session, seat })
     },
-    [ensureIdentity, ensureSignedIn, teammates, showToast],
+    [currentNickname, teammates, showToast],
   )
 
   /** 报名者调整自己席位的心法：必须本人报名且创建人未锁定排班 */
   const handleAdjustSkill = useCallback(
     (session: ResolvedSession, seat: ResolvedSeat) => {
-      const nickname = ensureIdentity()
-      if (!nickname) return
-      if (!ensureSignedIn('调整心法需要先完成一次免密登录。')) return
       if (session.status !== 'active') {
         showToast('已取消的场次不能再调整席位')
         return
@@ -406,22 +334,19 @@ export default function App() {
         showToast('创建人已锁定排班，需由创建人调整，或请创建人解除锁定')
         return
       }
-      if (seat.signedUpBy !== nickname) {
+      if (seat.signedUpBy !== currentNickname) {
         showToast('只有报名者本人可以调整这个席位的心法')
         return
       }
       if (!seat.teammate) return
       setSignupTarget({ mode: 'adjust', session, seat })
     },
-    [ensureIdentity, ensureSignedIn, showToast],
+    [currentNickname, showToast],
   )
 
   /** 报名者取消自己的报名：席位恢复为空席位，其他群友可以继续报名 */
   const handleCancelSignup = useCallback(
     async (session: ResolvedSession, seat: ResolvedSeat) => {
-      const nickname = ensureIdentity()
-      if (!nickname) return
-      if (!ensureSignedIn('取消报名需要先完成一次免密登录。')) return
       if (session.status !== 'active') {
         showToast('已取消的场次不能再操作席位')
         return
@@ -430,34 +355,32 @@ export default function App() {
         showToast('创建人已锁定排班，报名者暂不能取消，请联系创建人')
         return
       }
-      if (seat.signedUpBy !== nickname || seat.teammate == null || seat.id == null) {
+      if (seat.signedUpBy !== currentNickname || seat.teammate == null || seat.id == null) {
         showToast('只有报名者本人可以取消这个席位的报名')
         return
       }
       try {
-        await cancelSignup(seat.id, seat.teammate.id, nickname)
+        await cancelSignup(seat.id, seat.teammate.id, currentNickname)
         showToast(`已取消${getSeatLabel(seat.seatIndex)}的报名，席位重新开放给群友`)
         await reload()
       } catch (error) {
         showToast(error instanceof Error ? error.message : '取消报名失败，请稍后重试')
       }
     },
-    [ensureIdentity, ensureSignedIn, reload, showToast],
+    [currentNickname, reload, showToast],
   )
 
-  /** 提交报名 / 调整心法弹窗：先做冲突与权限校验，再写云端 */
+  /** 提交报名 / 调整心法弹窗：先做冲突与权限校验，再写后端 */
   const handleSubmitSeatAction = useCallback(
     async (skillId: number) => {
       if (!signupTarget) return
       const { mode: actionMode, session, seat } = signupTarget
-      const nickname = identity.currentNickname
-      if (!nickname) throw new Error('请先选择你的群友昵称')
       const skill = skills.find((item) => item.id === skillId)
       const skillName = skill?.name ?? '所选心法'
 
       if (actionMode === 'signup') {
-        const teammate = teammates.find((item) => item.nickname === nickname)
-        if (!teammate) throw new Error(`「${nickname}」还不在队友名册里，请先到「队友名册」新增自己后再报名`)
+        const teammate = teammates.find((item) => item.nickname === currentNickname)
+        if (!teammate) throw new Error(`「${currentNickname}」还不在队友名册里，请先到「队友名册」新增自己后再报名`)
         if (session.status !== 'active') throw new Error('这场约战已取消，不能报名')
         if (seat.isLocked) throw new Error('创建人已锁定排班，暂时不能报名')
         if (isTeammateSeatedInSession(session, teammate.id)) {
@@ -474,47 +397,30 @@ export default function App() {
         )
         if (conflict) throw new Error(describeTeammateConflict(teammate.nickname, conflict))
 
-        await signUpSeat(session.id, seat.seatIndex, teammate.id, skillId, nickname)
+        await signUpSeat(session.id, seat.seatIndex, teammate.id, skillId, currentNickname)
         showToast(`报名成功！${getSeatLabel(seat.seatIndex)}已入座，心法：${skillName}`)
       } else {
         if (seat.id == null || seat.teammate == null || !seat.signedUpBy) {
           throw new Error('席位信息不完整，请刷新后重试')
         }
         if (seat.isLocked) throw new Error('创建人已锁定排班，需由创建人调整')
-        if (seat.signedUpBy !== nickname) throw new Error('只有报名者本人可以调整这个席位的心法')
+        if (seat.signedUpBy !== currentNickname) throw new Error('只有报名者本人可以调整这个席位的心法')
 
-        await updateSignupSkill(seat.id, seat.teammate.id, skillId, nickname)
+        await updateSignupSkill(seat.id, seat.teammate.id, skillId, currentNickname)
         showToast(`已把${getSeatLabel(seat.seatIndex)}的心法调整为「${skillName}」`)
       }
 
       setSignupTarget(null)
       await reload()
     },
-    [signupTarget, identity.currentNickname, skills, teammates, resolvedSessions, reload, showToast],
+    [signupTarget, currentNickname, skills, teammates, resolvedSessions, reload, showToast],
   )
 
   /* ------------------------------ 队友名册：新增 / 编辑 / 删除 ------------------------------ */
 
-  const openAddTeammate = useCallback(() => {
-    if (!ensureSignedIn('新增队友需要先完成一次免密登录，保存后所有群友都能看到。')) return
-    setTeammateForm({ mode: 'create' })
-  }, [ensureSignedIn])
-
-  const openEditTeammate = useCallback(
-    (teammate: Teammate) => {
-      if (!ensureSignedIn('编辑队友资料需要先完成一次免密登录。')) return
-      setTeammateForm({ mode: 'edit', teammate })
-    },
-    [ensureSignedIn],
-  )
-
-  const openDeleteTeammate = useCallback(
-    (teammate: Teammate) => {
-      if (!ensureSignedIn('删除队友需要先完成一次免密登录。')) return
-      setDeletingTeammate(teammate)
-    },
-    [ensureSignedIn],
-  )
+  const openAddTeammate = useCallback(() => setTeammateForm({ mode: 'create' }), [])
+  const openEditTeammate = useCallback((teammate: Teammate) => setTeammateForm({ mode: 'edit', teammate }), [])
+  const openDeleteTeammate = useCallback((teammate: Teammate) => setDeletingTeammate(teammate), [])
 
   /** 提交队友表单：根据 mode 决定新增还是编辑，成功后关闭弹窗并刷新全站数据 */
   const handleSubmitTeammate = useCallback(
@@ -535,7 +441,7 @@ export default function App() {
     [teammateForm, reload, showToast],
   )
 
-  /** 确认删除队友：先清空其已排席位，再删除队友行 */
+  /** 确认删除队友：服务端先清空其已排席位，再删除队友行 */
   const handleConfirmDeleteTeammate = useCallback(async () => {
     if (!deletingTeammate) return
     setDeleteBusy(true)
@@ -566,18 +472,8 @@ export default function App() {
 
   /* ------------------------------ 心法图鉴：新增 / 编辑 ------------------------------ */
 
-  const openAddSkill = useCallback(() => {
-    if (!ensureSignedIn('新增心法需要先完成一次免密登录，保存后所有群友都能看到。')) return
-    setSkillForm({ mode: 'create' })
-  }, [ensureSignedIn])
-
-  const openEditSkill = useCallback(
-    (skill: Skill) => {
-      if (!ensureSignedIn('编辑心法需要先完成一次免密登录。')) return
-      setSkillForm({ mode: 'edit', skill })
-    },
-    [ensureSignedIn],
-  )
+  const openAddSkill = useCallback(() => setSkillForm({ mode: 'create' }), [])
+  const openEditSkill = useCallback((skill: Skill) => setSkillForm({ mode: 'edit', skill }), [])
 
   /** 提交心法表单：根据 mode 决定新增还是编辑，成功后关闭弹窗并刷新全站数据 */
   const handleSubmitSkill = useCallback(
@@ -617,13 +513,21 @@ export default function App() {
     new Set(skills.map((item) => item.category).filter((category): category is string => Boolean(category))),
   )
 
-  // 报名 / 调整心法弹窗对应的队友：报名时取当前昵称在名册里的资料，调整时取席位上的队友
+  // 报名 / 调整心法弹窗对应的队友：报名时取当前登录用户名在名册里的资料，调整时取席位上的队友
   const signupTeammate = signupTarget
     ? signupTarget.mode === 'adjust'
       ? signupTarget.seat.teammate
-      : teammates.find((item) => item.nickname === identity.currentNickname) ?? null
+      : teammates.find((item) => item.nickname === currentNickname) ?? null
     : null
   const signupFavoriteSkillIds = signupTeammate ? skillIdsByTeammate.get(signupTeammate.id) ?? [] : []
+
+  // 登录墙：未登录状态不渲染任何业务内容，也不发起任何业务数据请求
+  if (auth.status === 'initializing') {
+    return <div className="auth-loading">正在检查登录状态…</div>
+  }
+  if (!auth.user) {
+    return <LoginPage onLogin={auth.login} onRegister={auth.register} />
+  }
 
   return (
     <div className="app">
@@ -632,34 +536,20 @@ export default function App() {
         syncStatus={status}
         lastSyncedAt={lastSyncedAt}
         onRetrySync={retry}
-        currentNickname={identity.currentNickname}
-        teammates={teammates}
-        identityOpen={identityOpen}
-        onIdentityOpenChange={setIdentityOpen}
-        authStatus={auth.status}
-        authUserLabel={authUserLabel}
-        onSelectNickname={handleSelectNickname}
-        onRequestLogin={() => requestLogin('登录后即可新建、编辑场次并参与报名。')}
+        user={auth.user}
+        onOpenAdmin={() => handleChangeTab('admin')}
+        onChangePassword={() => setChangePasswordOpen(true)}
         onSignOut={handleSignOut}
       />
 
       <main className="app-main">
         <div className="app-container">
-          <TabNav activeTab={activeTab} onChange={setActiveTab} />
-
-          {auth.callbackError && (
-            <div className="alert-banner" role="alert">
-              <span>{auth.callbackError}</span>
-              <button type="button" onClick={auth.clearCallbackError}>
-                知道了
-              </button>
-            </div>
-          )}
+          <TabNav activeTab={activeTab} role={auth.user.role} onChange={handleChangeTab} />
 
           {activeTab === 'schedule' && (
             <SchedulePage
               sessions={resolvedSessions}
-              currentNickname={identity.currentNickname}
+              currentNickname={currentNickname}
               syncStatus={status}
               syncError={errorMessage}
               focusTarget={focusTarget}
@@ -705,19 +595,19 @@ export default function App() {
               onRetrySync={retry}
             />
           )}
+
+          {activeTab === 'admin' && isAdmin && (
+            <AdminPage currentUser={auth.user} onNotify={showToast} />
+          )}
         </div>
       </main>
 
-      {loginModalOpen && (
-        <LoginModal
-          reason={loginReason}
-          onClose={() => setLoginModalOpen(false)}
-          onSignedIn={() => {
-            setLoginModalOpen(false)
-            setLoginReason(null)
-            showToast('登录成功，可以继续协作啦')
-          }}
-          signInWithWorkBuddy={auth.signInWithWorkBuddy}
+      {/* 修改自己的密码（默认管理员 / 重置密码后强制弹出，无法关闭） */}
+      {changePasswordOpen && (
+        <ChangePasswordModal
+          mandatory={auth.user.mustChangePassword}
+          onClose={() => setChangePasswordOpen(false)}
+          onChangePassword={auth.changePassword}
         />
       )}
 
@@ -729,7 +619,7 @@ export default function App() {
           teammates={teammates}
           skills={skills}
           allSessions={resolvedSessions}
-          currentNickname={identity.currentNickname}
+          currentNickname={currentNickname}
           onClose={() => setSessionForm(null)}
           onSubmit={handleSubmitSessionForm}
         />
