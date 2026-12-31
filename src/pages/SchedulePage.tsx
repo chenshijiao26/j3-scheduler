@@ -35,7 +35,6 @@ interface SchedulePageProps {
   onRestoreSession: (session: ResolvedSession) => void
   onToggleLockSession: (session: ResolvedSession) => void
   onSignupSeat: (session: ResolvedSession, seat: ResolvedSeat) => void
-  onAdjustSkill: (session: ResolvedSession, seat: ResolvedSeat) => void
   onCancelSignup: (session: ResolvedSession, seat: ResolvedSeat) => void
 }
 
@@ -61,7 +60,6 @@ export function SchedulePage({
   onRestoreSession,
   onToggleLockSession,
   onSignupSeat,
-  onAdjustSkill,
   onCancelSignup,
 }: SchedulePageProps) {
   const todayKey = toDateKey(new Date())
@@ -219,7 +217,6 @@ export function SchedulePage({
                 onRestore={onRestoreSession}
                 onToggleLock={onToggleLockSession}
                 onSignup={onSignupSeat}
-                onAdjustSkill={onAdjustSkill}
                 onCancelSignup={onCancelSignup}
               />
             ))}

@@ -5,10 +5,13 @@
 
 export class ApiError extends Error {
   readonly status: number
+  /** 服务端返回的可选错误码（如 MUTEX_CONFLICT：管理员强制覆盖互斥时二次确认用） */
+  readonly code: string | null
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code: string | null = null) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -50,7 +53,11 @@ async function request<T>(path: string, method: string, body?: Body): Promise<T>
     if (response.status === 401 && !path.startsWith('/api/auth/')) {
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT))
     }
-    throw new ApiError(response.status, message)
+    const code =
+      payload && typeof payload === 'object' && 'code' in payload && typeof (payload as { code?: unknown }).code === 'string'
+        ? (payload as { code: string }).code
+        : null
+    throw new ApiError(response.status, message, code)
   }
   return payload as T
 }

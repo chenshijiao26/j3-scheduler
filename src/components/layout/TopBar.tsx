@@ -8,8 +8,8 @@ export interface ScheduleStats {
   sessions: number
   /** 已就位的席位数 */
   seats: number
-  /** 游戏身份数量（含已归档，按身份名册统计） */
-  identities: number
+  /** 角色数量（含已归档，按角色名册统计） */
+  characters: number
   /** 心法图鉴数量 */
   skills: number
 }
@@ -28,7 +28,7 @@ interface TopBarProps {
 const STAT_ITEMS: Array<{ key: keyof ScheduleStats; label: string; hint: string }> = [
   { key: 'sessions', label: '场次', hint: '未取消的约战场次数' },
   { key: 'seats', label: '席位', hint: '已经就位的席位数（队友与心法都已确定）' },
-  { key: 'identities', label: '身份', hint: '游戏身份数量（按身份名册统计）' },
+  { key: 'characters', label: '角色', hint: '角色数量（按角色名册统计）' },
   { key: 'skills', label: '心法', hint: '心法图鉴数量' },
 ]
 

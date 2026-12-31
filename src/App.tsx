@@ -1,40 +1,44 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChangePasswordModal } from './components/auth/ChangePasswordModal'
+import { AccountFormModal } from './components/characters/AccountFormModal'
+import { CharacterFormModal } from './components/characters/CharacterFormModal'
+import { CharacterProfileModal } from './components/characters/CharacterProfileModal'
+import { UserProfileModal } from './components/characters/UserProfileModal'
 import { ConfirmDialog } from './components/common/ConfirmDialog'
 import { TabNav } from './components/layout/TabNav'
 import { TopBar, type ScheduleStats } from './components/layout/TopBar'
-import { IdentityFormModal } from './components/roster/IdentityFormModal'
-import { IdentityProfileModal } from './components/roster/IdentityProfileModal'
 import { SeatSignupModal } from './components/schedule/SeatSignupModal'
 import { SessionFormModal } from './components/schedule/SessionFormModal'
 import { SkillFormModal } from './components/skills/SkillFormModal'
 import { useAuthSession } from './hooks/useAuthSession'
 import { useScheduleData } from './hooks/useScheduleData'
+import { buildSkillMap, formatSessionDateLabel } from './lib/characterUtils'
 import { getSeatLabel } from './lib/displayUtils'
-import { buildSkillMap, formatSessionDateLabel, getIdentitySkills, groupSkillIdsByIdentity } from './lib/rosterUtils'
 import { resolveSessions, type ResolvedSeat, type ResolvedSession } from './lib/scheduleUtils'
 import {
   canManageSession,
-  describeIdentityConflict,
-  findIdentityConflict,
+  describeAccountConflict,
+  findAccountConflict,
   isAdminRole,
-  isIdentitySeatedInSession,
   isSeatSignedUpByUser,
   isSessionCreator,
   isSessionLocked,
 } from './lib/sessionRules'
 import { AdminPage } from './pages/AdminPage'
 import { LoginPage } from './pages/LoginPage'
-import { MyIdentitiesPage } from './pages/MyIdentitiesPage'
+import { MyCharactersPage } from './pages/MyCharactersPage'
 import { RosterPage } from './pages/RosterPage'
 import { SchedulePage } from './pages/SchedulePage'
 import { SkillCatalogPage } from './pages/SkillCatalogPage'
 import {
-  createIdentity,
-  deleteIdentity,
-  setIdentityArchived,
-  updateIdentity,
-} from './services/identityService'
+  createAccount,
+  createCharacter,
+  deleteAccount,
+  deleteCharacter,
+  setCharacterArchived,
+  updateAccount,
+  updateCharacter,
+} from './services/characterService'
 import {
   cancelSignup,
   createSession,
@@ -43,21 +47,28 @@ import {
   setSessionStatus,
   signUpSeat,
   updateSession,
-  updateSignupSkill,
 } from './services/sessionService'
 import { createSkill, updateSkill } from './services/skillService'
 import { deleteAdminSkill } from './services/adminService'
 import type {
-  GameIdentity,
-  IdentityInput,
+  AccountInput,
+  Character,
+  CharacterInput,
+  Jx3Account,
   NewSessionInput,
   Skill,
   SkillInput,
   TabKey,
 } from './types/models'
 
-/** 身份表单弹窗的打开状态：新增自己的身份，或编辑某个身份（本人 / 管理员） */
-type IdentityFormState = { mode: 'create' } | { mode: 'edit'; identity: GameIdentity } | null
+/** 剑网三账号表单弹窗状态：新增自己的账号，或编辑某个账号（本人 / 管理员） */
+type AccountFormState = { mode: 'create' } | { mode: 'edit'; account: Jx3Account } | null
+
+/** 角色表单弹窗状态：在某账号下新增角色，或编辑某个角色（本人 / 管理员） */
+type CharacterFormState =
+  | { mode: 'create'; accountId: number | null }
+  | { mode: 'edit'; character: Character }
+  | null
 
 /** 心法表单弹窗的打开状态：新增，或编辑某个心法 */
 type SkillFormState = { mode: 'create' } | { mode: 'edit'; skill: Skill } | null
@@ -69,16 +80,21 @@ type SessionFormState =
   | { mode: 'copy'; session: ResolvedSession }
   | null
 
-/** 报名 / 调整心法弹窗：signup = 点击空席位报名；adjust = 报名者调整自己席位的心法 */
-type SignupTarget = { mode: 'signup' | 'adjust'; session: ResolvedSession; seat: ResolvedSeat }
+/** 报名弹窗：点击空席位报名 */
+type SignupTarget = { session: ResolvedSession; seat: ResolvedSeat }
+
+/** 正在查看的用户档案 */
+type ProfileUser = { userId: number; username: string }
 
 /**
- * 应用根组件（V2 阶段 2：多游戏身份与同身份不可同队）。
+ * 应用根组件（V2.1 阶段 2：用户 → 剑网三账号 → 角色 + 同账号互斥）。
  *
  * - 未登录时只渲染 LoginPage，不发起任何业务数据请求；
- * - 登录后加载「场次 + 游戏身份 + 身份心法 + 心法图鉴」；
- * - 场次席位绑定「身份 + 该身份下的一个心法」，同一身份在同一场约战里只能出现一次；
- * - 身份只能由本人管理，管理员可在管理后台治理任意身份（同样会经过后端强校验）。
+ * - 登录后加载「场次 + 剑网三账号 + 角色 + 心法图鉴」；
+ * - 席位绑定「角色」（一角色一心法，席位保留当时的心法快照）；
+ * - 同队互斥：同一场约战内同一剑网三账号只能出现一次；
+ * - 同时段互斥：同一日期且时间段有重叠（首尾相接不算）的进行中场次内，同一账号只能出现一次；
+ * - 管理员调整同样受互斥限制，强制覆盖需在表单里二次确认，后端写审计日志。
  */
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('schedule')
@@ -89,18 +105,22 @@ export default function App() {
   const [deletingSession, setDeletingSession] = useState<ResolvedSession | null>(null)
   const [cancellingSession, setCancellingSession] = useState<ResolvedSession | null>(null)
   const [sessionBusy, setSessionBusy] = useState(false)
-  // 报名 / 调整心法弹窗
+  // 报名弹窗
   const [signupTarget, setSignupTarget] = useState<SignupTarget | null>(null)
-  // 新建 / 编辑 / 复制成功后，通知日程页跳到对应日期（nonce 保证同一日期也能重复触发）
+  // 新建 / 编辑 / 复制成功后，通知日程页跳到对应日期
   const [focusTarget, setFocusTarget] = useState<{ dateKey: string; nonce: number } | null>(null)
 
-  // 身份 / 身份档案 / 心法图鉴相关弹窗状态
-  const [profileIdentityId, setProfileIdentityId] = useState<number | null>(null)
-  const [identityForm, setIdentityForm] = useState<IdentityFormState>(null)
-  const [deletingIdentity, setDeletingIdentity] = useState<GameIdentity | null>(null)
-  const [identityDeleteBusy, setIdentityDeleteBusy] = useState(false)
+  // 账号 / 角色 / 档案 / 心法相关弹窗状态
+  const [profileCharacterId, setProfileCharacterId] = useState<number | null>(null)
+  const [profileUser, setProfileUser] = useState<ProfileUser | null>(null)
+  const [accountForm, setAccountForm] = useState<AccountFormState>(null)
+  const [characterForm, setCharacterForm] = useState<CharacterFormState>(null)
+  const [deletingAccount, setDeletingAccount] = useState<Jx3Account | null>(null)
+  const [accountDeleteBusy, setAccountDeleteBusy] = useState(false)
+  const [deletingCharacter, setDeletingCharacter] = useState<Character | null>(null)
+  const [characterDeleteBusy, setCharacterDeleteBusy] = useState(false)
   const [skillForm, setSkillForm] = useState<SkillFormState>(null)
-  // 管理员删除心法的二次确认（仅管理后台入口触发）
+  // 管理员删除心法的二次确认
   const [deletingSkill, setDeletingSkill] = useState<Skill | null>(null)
   const [skillDeleteBusy, setSkillDeleteBusy] = useState(false)
 
@@ -110,13 +130,13 @@ export default function App() {
   const auth = useAuthSession()
   const authenticated = auth.status === 'authenticated' && auth.user !== null
   const scheduleData = useScheduleData(authenticated)
-  const { sessions, identities, identitySkills, skills, status, errorMessage, lastSyncedAt, reload, retry } = scheduleData
+  const { sessions, accounts, characters, skills, status, errorMessage, lastSyncedAt, reload, retry } = scheduleData
 
   /** 顶部轻提示 */
   const showToast = useCallback((message: string) => {
     setToast(message)
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200)
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3600)
   }, [])
 
   useEffect(() => {
@@ -130,54 +150,64 @@ export default function App() {
     if (auth.user?.mustChangePassword) setChangePasswordOpen(true)
   }, [auth.user?.mustChangePassword])
 
-  // 把场次与身份 / 心法关联起来（包含已取消场次，供日程页展示）
-  const resolvedSessions = useMemo(() => resolveSessions(sessions, identities, skills), [sessions, identities, skills])
-  // 进行中的场次：统计数字、身份档案、心法出场次数只统计这一部分
+  // 把场次与角色 / 心法关联起来（包含已取消场次，供日程页展示）
+  const resolvedSessions = useMemo(() => resolveSessions(sessions, characters, skills), [sessions, characters, skills])
+  // 进行中的场次：统计数字、角色档案、心法出场次数只统计这一部分
   const activeSessions = useMemo(() => resolvedSessions.filter((session) => session.status === 'active'), [resolvedSessions])
 
-  // 心法 id 映射、身份 ↔ 心法 id 映射
   const skillMap = useMemo(() => buildSkillMap(skills), [skills])
-  const skillIdsByIdentity = useMemo(() => groupSkillIdsByIdentity(identitySkills), [identitySkills])
 
   const currentUser = auth.user
-  const myIdentities = useMemo(
-    () => (currentUser ? identities.filter((identity) => identity.user_id === currentUser.id) : []),
-    [identities, currentUser],
+  const myAccounts = useMemo(
+    () => (currentUser ? accounts.filter((account) => account.user_id === currentUser.id) : []),
+    [accounts, currentUser],
   )
-  /** 当前账号可用（未归档）的身份：报名与创建身份下拉只使用这一部分 */
-  const myActiveIdentities = useMemo(() => myIdentities.filter((identity) => !identity.is_archived), [myIdentities])
+  const myCharacters = useMemo(
+    () => (currentUser ? characters.filter((character) => character.user_id === currentUser.id) : []),
+    [characters, currentUser],
+  )
+  /** 当前账号可用（未归档）的角色：报名与创建角色下拉只使用这一部分 */
+  const myActiveCharacters = useMemo(
+    () => myCharacters.filter((character) => !character.is_archived),
+    [myCharacters],
+  )
 
   // 顶部四个实时统计数字（场次、席位只统计进行中的场次）
   const stats: ScheduleStats = useMemo(
     () => ({
       sessions: activeSessions.length,
       seats: activeSessions.reduce((total, session) => total + session.readyCount, 0),
-      identities: identities.length,
+      characters: characters.length,
       skills: skills.length,
     }),
-    [activeSessions, identities.length, skills.length],
+    [activeSessions, characters.length, skills.length],
   )
 
   const isAdmin = isAdminRole(currentUser?.role)
 
-  /** 是否有权管理某场约战：创建人本人或管理员（管理员强制调整会由服务端标注「管理员调整」） */
+  /** 是否有权管理某场约战：创建人本人或管理员 */
   const canManage = useCallback(
     (session: ResolvedSession) =>
       canManageSession(session, currentUser?.id ?? null, currentUser?.username ?? null, currentUser?.role ?? null),
     [currentUser],
   )
 
-  /** 管理员编辑他人场次（非创建人）时为 true：保留原创建身份并预计会标注「管理员调整」 */
+  /** 管理员编辑他人场次（非创建人）时为 true：保留原创建角色并预计会标注「管理员调整」 */
   const isAdminOverrideSession = useCallback(
     (session: ResolvedSession) =>
-      isAdmin &&
-      !isSessionCreator(session, currentUser?.id ?? null, currentUser?.username ?? null),
+      isAdmin && !isSessionCreator(session, currentUser?.id ?? null, currentUser?.username ?? null),
     [currentUser, isAdmin],
   )
 
-  /** 是否有权管理某个身份：本人或管理员 */
-  const canManageIdentity = useCallback(
-    (identity: GameIdentity) => Boolean(currentUser && (identity.user_id === currentUser.id || isAdmin)),
+  /** 是否有权管理某个剑网三账号：本人或管理员 */
+  const canManageAccount = useCallback(
+    (account: Jx3Account) => Boolean(currentUser && (account.user_id === currentUser.id || isAdmin)),
+    [currentUser, isAdmin],
+  )
+
+  /** 是否有权管理某个角色：本人或管理员 */
+  const canManageCharacter = useCallback(
+    (character: Character) => Boolean(currentUser && (character.user_id === currentUser.id || isAdmin)),
     [currentUser, isAdmin],
   )
 
@@ -200,111 +230,169 @@ export default function App() {
     [isAdmin],
   )
 
-  /* ------------------------------ 身份：我的身份 / 管理后台 ------------------------------ */
+  /* ------------------------------ 剑网三账号：我的账号 / 管理后台 ------------------------------ */
 
-  const openAddIdentity = useCallback(() => setIdentityForm({ mode: 'create' }), [])
+  const openCreateAccount = useCallback(() => setAccountForm({ mode: 'create' }), [])
 
-  const openEditIdentity = useCallback(
-    (identity: GameIdentity) => {
-      if (!canManageIdentity(identity)) {
-        showToast('只能编辑自己名下的游戏身份')
+  const openEditAccount = useCallback(
+    (account: Jx3Account) => {
+      if (!canManageAccount(account)) {
+        showToast('只能编辑自己名下的剑网三账号')
         return
       }
-      setProfileIdentityId(null)
-      setIdentityForm({ mode: 'edit', identity })
+      setAccountForm({ mode: 'edit', account })
     },
-    [canManageIdentity, showToast],
+    [canManageAccount, showToast],
   )
 
-  /** 提交身份表单：新增（归属当前账号）或编辑（本人 / 管理员） */
-  const handleSubmitIdentity = useCallback(
-    async (input: IdentityInput) => {
-      if (!identityForm) return
-      const name = input.nickname.trim()
-      if (identityForm.mode === 'create') {
-        await createIdentity(input)
-        showToast(`已新增身份「${name}」，现在可以在排班与报名时使用`)
+  const handleSubmitAccount = useCallback(
+    async (input: AccountInput) => {
+      if (!accountForm) return
+      const name = input.name.trim()
+      if (accountForm.mode === 'create') {
+        await createAccount(input)
+        showToast(`已创建剑网三账号「${name}」，现在可以在账号下添加角色`)
       } else {
-        await updateIdentity(identityForm.identity.id, input)
-        showToast(`已保存身份「${name}」的修改`)
+        await updateAccount(accountForm.account.id, input)
+        showToast(`已保存剑网三账号「${name}」的修改`)
       }
-      setIdentityForm(null)
+      setAccountForm(null)
       await reload()
     },
-    [identityForm, reload, showToast],
+    [accountForm, reload, showToast],
   )
 
-  /** 确认删除身份：被历史场次引用时后端会拒绝并提示改用归档 */
-  const handleConfirmDeleteIdentity = useCallback(async () => {
-    if (!deletingIdentity) return
-    setIdentityDeleteBusy(true)
+  /** 确认删除剑网三账号：账号下有角色被历史场次引用时后端会拒绝并提示归档 */
+  const handleConfirmDeleteAccount = useCallback(async () => {
+    if (!deletingAccount) return
+    setAccountDeleteBusy(true)
     try {
-      await deleteIdentity(deletingIdentity.id)
-      showToast(`已删除身份「${deletingIdentity.nickname}」`)
-      if (profileIdentityId === deletingIdentity.id) setProfileIdentityId(null)
-      setDeletingIdentity(null)
+      await deleteAccount(deletingAccount.id)
+      showToast(`已删除剑网三账号「${deletingAccount.name}」`)
+      setDeletingAccount(null)
       await reload()
     } catch (error) {
-      showToast(error instanceof Error ? error.message : '删除身份失败，请稍后重试')
+      showToast(error instanceof Error ? error.message : '删除剑网三账号失败，请稍后重试')
     } finally {
-      setIdentityDeleteBusy(false)
+      setAccountDeleteBusy(false)
     }
-  }, [deletingIdentity, profileIdentityId, reload, showToast])
+  }, [deletingAccount, reload, showToast])
 
-  /** 归档 / 取消归档：被历史场次引用的身份不能删除时的安全替代方案 */
-  const handleToggleArchiveIdentity = useCallback(
-    async (identity: GameIdentity) => {
-      if (!canManageIdentity(identity)) {
-        showToast('只能归档自己名下的游戏身份')
+  /* ------------------------------ 角色：我的角色 / 管理后台 ------------------------------ */
+
+  const openAddCharacter = useCallback(
+    (accountId?: number | null) => {
+      const targetAccountId = accountId ?? myAccounts[0]?.id ?? null
+      if (targetAccountId == null) {
+        showToast('请先新建一个剑网三账号，再把角色放进去')
+        setAccountForm({ mode: 'create' })
         return
       }
-      const nextArchived = !identity.is_archived
+      setCharacterForm({ mode: 'create', accountId: targetAccountId })
+    },
+    [myAccounts, showToast],
+  )
+
+  const openEditCharacter = useCallback(
+    (character: Character) => {
+      if (!canManageCharacter(character)) {
+        showToast('只能编辑自己名下的角色')
+        return
+      }
+      setProfileCharacterId(null)
+      setCharacterForm({ mode: 'edit', character })
+    },
+    [canManageCharacter, showToast],
+  )
+
+  const handleSubmitCharacter = useCallback(
+    async (input: CharacterInput) => {
+      if (!characterForm) return
+      const name = input.nickname.trim()
+      if (characterForm.mode === 'create') {
+        await createCharacter(input)
+        showToast(`已新增角色「${name}」，现在可以在排班与报名时选用`)
+      } else {
+        await updateCharacter(characterForm.character.id, input)
+        showToast(`已保存角色「${name}」的修改，历史场次保留当时的心法快照`)
+      }
+      setCharacterForm(null)
+      await reload()
+    },
+    [characterForm, reload, showToast],
+  )
+
+  /** 确认删除角色：被历史场次引用时后端会拒绝并提示改用归档 */
+  const handleConfirmDeleteCharacter = useCallback(async () => {
+    if (!deletingCharacter) return
+    setCharacterDeleteBusy(true)
+    try {
+      await deleteCharacter(deletingCharacter.id)
+      showToast(`已删除角色「${deletingCharacter.nickname}」`)
+      if (profileCharacterId === deletingCharacter.id) setProfileCharacterId(null)
+      setDeletingCharacter(null)
+      await reload()
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '删除角色失败，请稍后重试')
+    } finally {
+      setCharacterDeleteBusy(false)
+    }
+  }, [deletingCharacter, profileCharacterId, reload, showToast])
+
+  /** 归档 / 取消归档角色：被历史场次引用时的安全替代方案 */
+  const handleToggleArchiveCharacter = useCallback(
+    async (character: Character) => {
+      if (!canManageCharacter(character)) {
+        showToast('只能归档自己名下的角色')
+        return
+      }
+      const nextArchived = !character.is_archived
       try {
-        await setIdentityArchived(identity.id, nextArchived)
+        await setCharacterArchived(character.id, nextArchived)
         showToast(
           nextArchived
-            ? `已归档身份「${identity.nickname}」：历史场次保留，但不能再被排班或报名`
-            : `已取消归档身份「${identity.nickname}」，可以重新上阵`,
+            ? `已归档角色「${character.nickname}」：历史场次保留，但不能再被排班或报名`
+            : `已取消归档角色「${character.nickname}」，可以重新上阵`,
         )
         await reload()
       } catch (error) {
         showToast(error instanceof Error ? error.message : '操作失败，请稍后重试')
       }
     },
-    [canManageIdentity, reload, showToast],
+    [canManageCharacter, reload, showToast],
   )
 
-  /** 身份档案里点「编辑资料」：关闭档案，直接打开编辑表单 */
-  const handleEditIdentityFromProfile = useCallback(() => {
-    if (profileIdentityId == null) return
-    const identity = identities.find((item) => item.id === profileIdentityId)
-    setProfileIdentityId(null)
-    if (identity) openEditIdentity(identity)
-  }, [profileIdentityId, identities, openEditIdentity])
+  /** 角色档案里点「编辑资料」：关闭档案，直接打开编辑表单 */
+  const handleEditCharacterFromProfile = useCallback(() => {
+    if (profileCharacterId == null) return
+    const character = characters.find((item) => item.id === profileCharacterId)
+    setProfileCharacterId(null)
+    if (character) openEditCharacter(character)
+  }, [profileCharacterId, characters, openEditCharacter])
 
   /* ------------------------------ 日程：新建 / 编辑 / 复制 / 删除 / 取消 / 锁定 ------------------------------ */
 
-  /** 新建场次：需要当前账号至少有一个未归档的游戏身份作为创建身份 */
+  /** 新建场次：需要当前账号至少有一个未归档的角色作为创建角色 */
   const handleNewSession = useCallback(() => {
-    if (myActiveIdentities.length === 0) {
-      showToast('请先在「我的身份」创建游戏身份并绑定心法，再发起场次')
-      setActiveTab('identities')
+    if (myActiveCharacters.length === 0) {
+      showToast('请先在「我的账号/角色」创建剑网三账号与角色，再发起场次')
+      setActiveTab('characters')
       return
     }
     setSessionForm({ mode: 'create' })
-  }, [myActiveIdentities.length, showToast])
+  }, [myActiveCharacters.length, showToast])
 
-  /** 复制场次：所有登录用户都可以用现有场次当模板发起新约战（创建人变成自己，需有自己的创建身份） */
+  /** 复制场次：所有登录用户都可以用现有场次当模板发起新约战（创建角色变成自己名下的角色） */
   const handleCopySession = useCallback(
     (session: ResolvedSession) => {
-      if (myActiveIdentities.length === 0) {
-        showToast('请先在「我的身份」创建游戏身份并绑定心法，再复制场次')
-        setActiveTab('identities')
+      if (myActiveCharacters.length === 0) {
+        showToast('请先在「我的账号/角色」创建剑网三账号与角色，再复制场次')
+        setActiveTab('characters')
         return
       }
       setSessionForm({ mode: 'copy', session })
     },
-    [myActiveIdentities.length, showToast],
+    [myActiveCharacters.length, showToast],
   )
 
   /** 编辑场次：创建人或管理员可操作（管理员调整他人场次会被服务端标注「管理员调整」） */
@@ -373,8 +461,8 @@ export default function App() {
         await setSessionLock(session.id, nextLocked)
         showToast(
           nextLocked
-            ? '已锁定排班：报名者不能再自行取消或调整，以创建人或管理员编辑为准'
-            : '已解除锁定排班：报名者可以自行调整心法或取消报名',
+            ? '已锁定排班：报名者不能再自行取消，以创建人或管理员编辑为准'
+            : '已解除锁定排班：报名者可以自行取消报名',
         )
         await reload()
       } catch (error) {
@@ -386,34 +474,44 @@ export default function App() {
 
   /**
    * 提交场次表单（新建 / 编辑 / 复制共用）：
-   *  - create / copy：创建账号与创建身份由服务端按当前登录账号校验；
-   *  - edit：创建人或管理员可操作；管理员调整他人场次时保留原创建身份并标注「管理员调整」。
+   *  - create / copy：创建账号与创建角色由服务端按当前登录账号校验；
+   *  - edit：创建人或管理员可操作；管理员调整他人场次时保留原创建角色并标注「管理员调整」；
+   *  - force：管理员二次确认后强制覆盖同账号互斥限制（服务端校验管理员身份并写审计日志）。
    */
   const handleSubmitSessionForm = useCallback(
-    async (input: NewSessionInput) => {
+    async (input: NewSessionInput, options?: { force?: boolean }) => {
       if (!sessionForm) return
+      const force = Boolean(options?.force)
       if (sessionForm.mode === 'edit') {
         const { session } = sessionForm
         if (!canManage(session)) {
           throw new Error('只有这场约战的创建人或管理员才能编辑')
         }
         const adminOverride = isAdminOverrideSession(session)
-        await updateSession(session.id, input)
+        await updateSession(session.id, input, { force })
         setSessionForm(null)
         setFocusTarget({ dateKey: input.playDate, nonce: Date.now() })
         showToast(
-          adminOverride
-            ? '管理员调整已保存，场次已标注「管理员调整」并同步给所有群友'
-            : '场次修改已保存，已同步给所有群友',
+          force
+            ? '管理员已强制覆盖同账号互斥限制，场次已保存并写入审计日志'
+            : adminOverride
+              ? '管理员调整已保存，场次已标注「管理员调整」并同步给所有群友'
+              : '场次修改已保存，已同步给所有群友',
         )
         await reload()
         return
       }
 
-      await createSession(input)
+      await createSession(input, { force })
       setSessionForm(null)
       setFocusTarget({ dateKey: input.playDate, nonce: Date.now() })
-      showToast(sessionForm.mode === 'copy' ? '已复制并创建新场次，已同步给所有群友' : '场次已创建，已同步给所有群友')
+      showToast(
+        force
+          ? '管理员已强制覆盖同账号互斥限制，场次已创建并写入审计日志'
+          : sessionForm.mode === 'copy'
+            ? '已复制并创建新场次，已同步给所有群友'
+            : '场次已创建，已同步给所有群友',
+      )
       await reload()
     },
     [sessionForm, canManage, isAdminOverrideSession, reload, showToast],
@@ -463,40 +561,19 @@ export default function App() {
     }
   }, [cancellingSession, canManage, isAdminOverrideSession, reload, showToast])
 
-  /* ------------------------------ 席位：空位报名 / 报名者调整 / 取消 ------------------------------ */
+  /* ------------------------------ 席位：空位报名 / 取消报名 ------------------------------ */
 
-  /** 点击空席位：当前账号没有可用身份时引导去「我的身份」创建 */
+  /** 点击空席位：当前账号没有可用角色时引导去「我的账号/角色」创建 */
   const handleSignupSeat = useCallback(
     (session: ResolvedSession, seat: ResolvedSeat) => {
-      if (myActiveIdentities.length === 0) {
-        showToast('你还没有可用的游戏身份，请先到「我的身份」新增一个角色并绑定心法后再报名')
-        setActiveTab('identities')
+      if (myActiveCharacters.length === 0) {
+        showToast('你还没有可用的角色，请先到「我的账号/角色」创建账号并添加角色后再报名')
+        setActiveTab('characters')
         return
       }
-      setSignupTarget({ mode: 'signup', session, seat })
+      setSignupTarget({ session, seat })
     },
-    [myActiveIdentities.length, showToast],
-  )
-
-  /** 报名者调整自己席位的心法：必须本人报名且创建人未锁定排班 */
-  const handleAdjustSkill = useCallback(
-    (session: ResolvedSession, seat: ResolvedSeat) => {
-      if (session.status !== 'active') {
-        showToast('已取消的场次不能再调整席位')
-        return
-      }
-      if (seat.isLocked) {
-        showToast('创建人已锁定排班，需由创建人调整，或请创建人解除锁定')
-        return
-      }
-      if (!isSeatSignedUpByUser(seat, currentUser?.id ?? null, currentUser?.username ?? null)) {
-        showToast('只有报名者本人可以调整这个席位的心法')
-        return
-      }
-      if (!seat.identity) return
-      setSignupTarget({ mode: 'adjust', session, seat })
-    },
-    [currentUser, showToast],
+    [myActiveCharacters.length, showToast],
   )
 
   /** 报名者取消自己的报名：席位恢复为空席位，其他群友可以继续报名 */
@@ -512,7 +589,7 @@ export default function App() {
       }
       if (
         !isSeatSignedUpByUser(seat, currentUser?.id ?? null, currentUser?.username ?? null) ||
-        seat.identity == null ||
+        seat.character == null ||
         seat.id == null
       ) {
         showToast('只有报名者本人可以取消这个席位的报名')
@@ -529,54 +606,35 @@ export default function App() {
     [currentUser, reload, showToast],
   )
 
-  /** 提交报名 / 调整心法弹窗：先做归属、同身份不可同队与时间冲突校验，再写后端 */
+  /** 提交报名弹窗：先做归属、同账号同队 / 同时段跨场次校验，再写后端（后端仍会强校验） */
   const handleSubmitSeatAction = useCallback(
-    async (identityId: number, skillId: number) => {
+    async (characterId: number) => {
       if (!signupTarget) return
-      const { mode: actionMode, session, seat } = signupTarget
-      const skillName = skillMap.get(skillId)?.name ?? '所选心法'
-
-      if (actionMode === 'signup') {
-        const identity = myActiveIdentities.find((item) => item.id === identityId)
-        if (!identity) throw new Error('只能使用自己名下的未归档身份报名')
-        if (session.status !== 'active') throw new Error('这场约战已取消，不能报名')
-        if (seat.isLocked) throw new Error('创建人已锁定排班，暂时不能报名')
-        if (isIdentitySeatedInSession(session, identity.id)) {
-          throw new Error(`身份「${identity.nickname}」已经在这场约战的其他席位上了，同一身份不能重复上座`)
-        }
-        if (!(skillIdsByIdentity.get(identity.id) ?? []).includes(skillId)) {
-          throw new Error('所选心法不在该身份拥有的心法里，请重新选择')
-        }
-        // 同一身份同一时间不能参加两场进行中的约战
-        const conflict = findIdentityConflict(
-          resolvedSessions,
-          identity.id,
-          session.play_date,
-          session.start_time,
-          session.end_time,
-          session.id,
-        )
-        if (conflict) throw new Error(describeIdentityConflict(identity.nickname, conflict))
-
-        await signUpSeat(session.id, seat.seatIndex, identity.id, skillId)
-        showToast(`报名成功！${getSeatLabel(seat.seatIndex)}由「${identity.nickname}」入座，心法：${skillName}`)
-      } else {
-        if (seat.id == null || !seat.identity) throw new Error('席位信息不完整，请刷新后重试')
-        if (seat.isLocked) throw new Error('创建人已锁定排班，需由创建人调整')
-        if (!isSeatSignedUpByUser(seat, currentUser?.id ?? null, currentUser?.username ?? null)) {
-          throw new Error('只有报名者本人可以调整这个席位的心法')
-        }
-        if (!(skillIdsByIdentity.get(seat.identity.id) ?? []).includes(skillId)) {
-          throw new Error('所选心法不在该身份拥有的心法里，请重新选择')
-        }
-        await updateSignupSkill(seat.id, skillId)
-        showToast(`已把${getSeatLabel(seat.seatIndex)}的心法调整为「${skillName}」`)
+      const { session, seat } = signupTarget
+      const character = myActiveCharacters.find((item) => item.id === characterId)
+      if (!character) throw new Error('只能使用自己名下的未归档角色报名')
+      if (session.status !== 'active') throw new Error('这场约战已取消，不能报名')
+      if (seat.isLocked) throw new Error('创建人已锁定排班，暂时不能报名')
+      if (session.seats.some((item) => item.character?.jx3_account_id === character.jx3_account_id)) {
+        throw new Error('该剑网三账号已在本队伍中，同一账号下的角色不能同时进同一队')
       }
+      const conflict = findAccountConflict(
+        resolvedSessions,
+        character.jx3_account_id,
+        session.play_date,
+        session.start_time,
+        session.end_time,
+        session.id,
+      )
+      if (conflict) throw new Error(describeAccountConflict(conflict))
 
+      const skillName = skillMap.get(character.skill_id)?.name ?? '未知心法'
+      await signUpSeat(session.id, seat.seatIndex, character.id)
+      showToast(`报名成功！${getSeatLabel(seat.seatIndex)}由「${character.nickname}」入座，心法：${skillName}`)
       setSignupTarget(null)
       await reload()
     },
-    [signupTarget, myActiveIdentities, skillMap, skillIdsByIdentity, resolvedSessions, currentUser, reload, showToast],
+    [signupTarget, myActiveCharacters, resolvedSessions, skillMap, reload, showToast],
   )
 
   /* ------------------------------ 心法图鉴：新增 / 编辑 ------------------------------ */
@@ -589,7 +647,6 @@ export default function App() {
     async (input: SkillInput) => {
       if (!skillForm) return
       const name = input.name.trim()
-
       if (skillForm.mode === 'create') {
         await createSkill(input)
         showToast(`已新增心法「${name}」，已同步给所有群友`)
@@ -603,7 +660,7 @@ export default function App() {
     [skillForm, reload, showToast],
   )
 
-  /** 管理后台删除心法：先弹出二次确认；被身份或历史场次引用时后端会 409 拒绝并提示 */
+  /** 管理后台删除心法：先弹出二次确认；被角色或历史场次引用时后端会 409 拒绝并提示 */
   const handleConfirmDeleteSkill = useCallback(async () => {
     if (!deletingSkill) return
     setSkillDeleteBusy(true)
@@ -621,24 +678,34 @@ export default function App() {
 
   /* ------------------------------ 弹窗所需的派生数据 ------------------------------ */
 
-  const profileIdentity = profileIdentityId != null ? identities.find((item) => item.id === profileIdentityId) ?? null : null
-  const profileIdentitySkills = profileIdentity
-    ? getIdentitySkills(profileIdentity.id, skillIdsByIdentity, skillMap)
-    : []
+  const profileCharacter =
+    profileCharacterId != null ? characters.find((item) => item.id === profileCharacterId) ?? null : null
+  const profileCharacterSkill = profileCharacter ? skillMap.get(profileCharacter.skill_id) ?? null : null
+  const profileCharacterAccount = profileCharacter
+    ? accounts.find((account) => account.id === profileCharacter.jx3_account_id) ?? null
+    : null
 
-  const editingIdentityId = identityForm?.mode === 'edit' ? identityForm.identity.id : null
-  const editingIdentity = identityForm?.mode === 'edit' ? identityForm.identity : null
-  // 重名校验只在同一所属账号内进行（不同账号可以各自拥有同名角色）
-  const identityExistingNicknames = editingIdentity
-    ? identities.filter((item) => item.user_id === editingIdentity.user_id && item.id !== editingIdentity.id).map((item) => item.nickname)
-    : myIdentities.map((item) => item.nickname)
-  const editingIdentitySkillIds = editingIdentityId != null ? skillIdsByIdentity.get(editingIdentityId) ?? [] : []
+  const profileUserAccounts = profileUser ? accounts.filter((account) => account.user_id === profileUser.userId) : []
+  const profileUserCharacters = profileUser ? characters.filter((character) => character.user_id === profileUser.userId) : []
+
+  // 账号重名校验只校验「同一用户下」的其他账号
+  const accountFormOwnerId =
+    accountForm?.mode === 'edit' ? accountForm.account.user_id : currentUser?.id ?? -1
+  const accountExistingNames = accounts
+    .filter((account) => account.user_id === accountFormOwnerId && account.id !== (accountForm?.mode === 'edit' ? accountForm.account.id : -1))
+    .map((account) => account.name)
+
+  const editingCharacter = characterForm?.mode === 'edit' ? characterForm.character : null
 
   const editingSkillId = skillForm?.mode === 'edit' ? skillForm.skill.id : null
   const skillExistingNames = skills.filter((item) => item.id !== editingSkillId).map((item) => item.name)
   const skillExistingSects = Array.from(
     new Set(skills.map((item) => (item.sect || item.category || '').trim()).filter(Boolean)),
   )
+
+  const deletingAccountCharacters = deletingAccount
+    ? characters.filter((character) => character.jx3_account_id === deletingAccount.id)
+    : []
 
   // 登录墙：未登录状态不渲染任何业务内容，也不发起任何业务数据请求
   if (auth.status === 'initializing') {
@@ -683,42 +750,41 @@ export default function App() {
               onRestoreSession={handleRestoreSession}
               onToggleLockSession={handleToggleLockSession}
               onSignupSeat={handleSignupSeat}
-              onAdjustSkill={handleAdjustSkill}
               onCancelSignup={handleCancelSignup}
             />
           )}
 
           {activeTab === 'roster' && (
             <RosterPage
-              identities={identities}
-              identitySkills={identitySkills}
+              accounts={accounts}
+              characters={characters}
               skills={skills}
               sessions={activeSessions}
-              currentUserId={auth.user.id}
               syncStatus={status}
               syncError={errorMessage}
-              onAddIdentity={openAddIdentity}
-              onEditIdentity={openEditIdentity}
-              onDeleteIdentity={setDeletingIdentity}
-              onToggleArchive={handleToggleArchiveIdentity}
-              onOpenProfile={(identity) => setProfileIdentityId(identity.id)}
+              onOpenProfile={(character) => setProfileCharacterId(character.id)}
+              onOpenUser={(userId, username) => setProfileUser({ userId, username })}
+              onGoManage={() => handleChangeTab('characters')}
               onRetrySync={retry}
             />
           )}
 
-          {activeTab === 'identities' && (
-            <MyIdentitiesPage
-              identities={myIdentities}
-              identitySkills={identitySkills}
+          {activeTab === 'characters' && (
+            <MyCharactersPage
+              accounts={myAccounts}
+              characters={myCharacters}
               skills={skills}
               sessions={activeSessions}
               syncStatus={status}
               syncError={errorMessage}
-              onAddIdentity={openAddIdentity}
-              onEditIdentity={openEditIdentity}
-              onDeleteIdentity={setDeletingIdentity}
-              onToggleArchive={handleToggleArchiveIdentity}
-              onOpenProfile={(identity) => setProfileIdentityId(identity.id)}
+              onCreateAccount={openCreateAccount}
+              onEditAccount={openEditAccount}
+              onDeleteAccount={setDeletingAccount}
+              onAddCharacter={openAddCharacter}
+              onEditCharacter={openEditCharacter}
+              onDeleteCharacter={setDeletingCharacter}
+              onToggleArchive={handleToggleArchiveCharacter}
+              onOpenProfile={(character) => setProfileCharacterId(character.id)}
               onRetrySync={retry}
             />
           )}
@@ -726,7 +792,7 @@ export default function App() {
           {activeTab === 'skills' && (
             <SkillCatalogPage
               skills={skills}
-              identitySkills={identitySkills}
+              characters={characters}
               sessions={activeSessions}
               syncStatus={status}
               syncError={errorMessage}
@@ -739,14 +805,15 @@ export default function App() {
           {activeTab === 'admin' && isAdmin && (
             <AdminPage
               currentUser={auth.user}
-              identities={identities}
-              identitySkills={identitySkills}
+              accounts={accounts}
+              characters={characters}
               skills={skills}
               sessions={resolvedSessions}
               onNotify={showToast}
-              onEditIdentity={openEditIdentity}
-              onDeleteIdentity={setDeletingIdentity}
-              onToggleArchive={handleToggleArchiveIdentity}
+              onEditCharacter={openEditCharacter}
+              onDeleteCharacter={setDeletingCharacter}
+              onToggleArchiveCharacter={handleToggleArchiveCharacter}
+              onEditAccount={openEditAccount}
               onEditSession={handleEditSession}
               onDeleteSession={handleDeleteSession}
               onCancelSession={handleCancelSession}
@@ -774,29 +841,28 @@ export default function App() {
         <SessionFormModal
           mode={sessionForm.mode}
           sourceSession={sessionForm.mode === 'create' ? undefined : sessionForm.session}
-          identities={identities}
-          identitySkills={identitySkills}
+          accounts={accounts}
+          characters={characters}
           skills={skills}
-          myIdentities={myIdentities}
+          myCharacters={myCharacters}
           allSessions={resolvedSessions}
           currentUsername={auth.user.username}
-          creatorLocked={
-            sessionForm.mode === 'edit' && isAdminOverrideSession(sessionForm.session)
-          }
+          isAdmin={isAdmin}
+          creatorLocked={sessionForm.mode === 'edit' && isAdminOverrideSession(sessionForm.session)}
           onClose={() => setSessionForm(null)}
           onSubmit={handleSubmitSessionForm}
         />
       )}
 
-      {/* 报名空席位 / 调整心法弹窗 */}
+      {/* 报名空席位弹窗 */}
       {signupTarget && (
         <SeatSignupModal
-          mode={signupTarget.mode}
           session={signupTarget.session}
           seat={signupTarget.seat}
-          myIdentities={myActiveIdentities}
-          skillIdsByIdentity={skillIdsByIdentity}
-          skillMap={skillMap}
+          myAccounts={myAccounts}
+          myCharacters={myActiveCharacters}
+          skills={skills}
+          allSessions={resolvedSessions}
           currentUsername={auth.user.username}
           onClose={() => setSignupTarget(null)}
           onSubmit={handleSubmitSeatAction}
@@ -845,7 +911,7 @@ export default function App() {
             {cancellingSession.start_time}-{cancellingSession.end_time} 这场约战吗？
           </p>
           <ul className="confirm-dialog__list">
-            <li>场次会标记为「已取消」，群友不能再报名或调整席位；</li>
+            <li>场次会标记为「已取消」，群友不能再报名；</li>
             <li>已有席位与报名记录会保留，取消后可以随时点「恢复场次」重新开放；</li>
             <li>创建人「{cancellingSession.creator_name}」或管理员可以取消这场约战；管理员操作他人场次会标注「管理员调整」。</li>
           </ul>
@@ -853,54 +919,110 @@ export default function App() {
         </ConfirmDialog>
       )}
 
-      {/* 身份档案弹窗 */}
-      {profileIdentity && (
-        <IdentityProfileModal
-          identity={profileIdentity}
-          skills={profileIdentitySkills}
+      {/* 角色档案弹窗 */}
+      {profileCharacter && (
+        <CharacterProfileModal
+          character={profileCharacter}
+          skill={profileCharacterSkill}
+          account={profileCharacterAccount}
           sessions={activeSessions}
-          canEdit={canManageIdentity(profileIdentity)}
-          onClose={() => setProfileIdentityId(null)}
-          onEdit={handleEditIdentityFromProfile}
+          canEdit={canManageCharacter(profileCharacter)}
+          onClose={() => setProfileCharacterId(null)}
+          onEdit={handleEditCharacterFromProfile}
           onNotify={showToast}
         />
       )}
 
-      {/* 新增 / 编辑游戏身份弹窗 */}
-      {identityForm && (
-        <IdentityFormModal
-          mode={identityForm.mode}
-          identity={identityForm.mode === 'edit' ? identityForm.identity : undefined}
-          initialSkillIds={editingIdentitySkillIds}
+      {/* 用户档案弹窗 */}
+      {profileUser && (
+        <UserProfileModal
+          userId={profileUser.userId}
+          ownerUsername={profileUser.username}
+          accounts={profileUserAccounts}
+          characters={profileUserCharacters}
           skills={skills}
-          existingNicknames={identityExistingNicknames}
-          ownerHint={editingIdentity && editingIdentity.user_id !== auth.user.id ? editingIdentity.owner_username : undefined}
-          onClose={() => setIdentityForm(null)}
-          onSubmit={handleSubmitIdentity}
+          sessions={activeSessions}
+          onClose={() => setProfileUser(null)}
+          onNotify={showToast}
         />
       )}
 
-      {/* 删除身份二次确认 */}
-      {deletingIdentity && (
+      {/* 新增 / 重命名剑网三账号弹窗 */}
+      {accountForm && (
+        <AccountFormModal
+          mode={accountForm.mode}
+          account={accountForm.mode === 'edit' ? accountForm.account : undefined}
+          existingNames={accountExistingNames}
+          ownerHint={
+            accountForm.mode === 'edit' && accountForm.account.user_id !== auth.user.id
+              ? accountForm.account.owner_username
+              : undefined
+          }
+          onClose={() => setAccountForm(null)}
+          onSubmit={handleSubmitAccount}
+        />
+      )}
+
+      {/* 新增 / 编辑角色弹窗 */}
+      {characterForm && (
+        <CharacterFormModal
+          mode={characterForm.mode}
+          character={characterForm.mode === 'edit' ? characterForm.character : undefined}
+          accounts={myAccounts}
+          initialAccountId={characterForm.mode === 'create' ? characterForm.accountId : null}
+          characters={characters}
+          skills={skills}
+          ownerHint={editingCharacter && editingCharacter.user_id !== auth.user.id ? editingCharacter.owner_username : undefined}
+          onClose={() => setCharacterForm(null)}
+          onSubmit={handleSubmitCharacter}
+        />
+      )}
+
+      {/* 删除角色二次确认 */}
+      {deletingCharacter && (
         <ConfirmDialog
-          title="删除游戏身份"
+          title="删除角色"
           confirmText="确认删除"
           danger
-          busy={identityDeleteBusy}
+          busy={characterDeleteBusy}
           onCancel={() => {
-            if (!identityDeleteBusy) setDeletingIdentity(null)
+            if (!characterDeleteBusy) setDeletingCharacter(null)
           }}
-          onConfirm={handleConfirmDeleteIdentity}
+          onConfirm={handleConfirmDeleteCharacter}
         >
           <p className="confirm-dialog__lead">
-            确定要删除身份「<strong>{deletingIdentity.nickname}</strong>」（所属账号：{deletingIdentity.owner_username}）吗？
+            确定要删除角色「<strong>{deletingCharacter.nickname}</strong>」（用户：{deletingCharacter.owner_username} · 剑网三账号：{deletingCharacter.account_name}）吗？
           </p>
           <ul className="confirm-dialog__list">
-            <li>该身份绑定的心法关联会一并删除；</li>
-            <li>若该身份已被历史场次引用，系统会拒绝删除并提示改用「归档」，以保护排班数据；</li>
-            <li>归档后历史场次记录保留，但该身份不能再被安排或报名。</li>
+            <li>若该角色曾被任何历史场次引用（上阵席位或作为创建角色），系统会拒绝删除并提示改用「归档」，以保护排班数据；</li>
+            <li>未被引用的角色删除后无法恢复；</li>
+            <li>归档后历史场次记录保留，但该角色不能再被安排或报名。</li>
           </ul>
-          <p className="confirm-dialog__hint">建议已被引用过的身份使用「归档」而不是删除。</p>
+          <p className="confirm-dialog__hint">建议已被引用过的角色使用「归档」而不是删除。</p>
+        </ConfirmDialog>
+      )}
+
+      {/* 删除剑网三账号二次确认 */}
+      {deletingAccount && (
+        <ConfirmDialog
+          title="删除剑网三账号"
+          confirmText="确认删除"
+          danger
+          busy={accountDeleteBusy}
+          onCancel={() => {
+            if (!accountDeleteBusy) setDeletingAccount(null)
+          }}
+          onConfirm={handleConfirmDeleteAccount}
+        >
+          <p className="confirm-dialog__lead">
+            确定要删除剑网三账号「<strong>{deletingAccount.name}</strong>」（用户：{deletingAccount.owner_username}）吗？
+          </p>
+          <ul className="confirm-dialog__list">
+            <li>账号下现有 {deletingAccountCharacters.length} 个角色，未删除账号前这些角色会一起被移除；</li>
+            <li>只要账号下有角色被历史场次引用，系统会拒绝删除并提示先归档相关角色；</li>
+            <li>删除后无法恢复，账号名称不再可用于同账号互斥分组。</li>
+          </ul>
+          <p className="confirm-dialog__hint">账号名称仅用于内部逻辑分组与同账号互斥，不会显示在公开排班卡片上。</p>
         </ConfirmDialog>
       )}
 
@@ -932,11 +1054,11 @@ export default function App() {
             确定要删除心法「<strong>{deletingSkill.name}</strong>」吗？
           </p>
           <ul className="confirm-dialog__list">
-            <li>若该心法已被身份绑定或被历史场次席位引用，系统会拒绝删除，避免排班数据损坏；</li>
-            <li>未被引用的心法删除后无法恢复，请确认没有身份再需要使用它；</li>
+            <li>若该心法已被角色绑定或被历史场次席位引用，系统会拒绝删除，避免排班数据损坏；</li>
+            <li>未被引用的心法删除后无法恢复，请确认没有角色再需要使用它；</li>
             <li>本次操作会记入审计日志。</li>
           </ul>
-          <p className="confirm-dialog__hint">建议先确认该心法没有出现在任何身份与场次中。</p>
+          <p className="confirm-dialog__hint">建议先确认该心法没有出现在任何角色与场次中。</p>
         </ConfirmDialog>
       )}
 

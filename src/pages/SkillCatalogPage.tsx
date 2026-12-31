@@ -3,11 +3,11 @@ import { SkillCard } from '../components/skills/SkillCard'
 import type { SyncStatus } from '../hooks/useScheduleData'
 import type { ResolvedSession } from '../lib/scheduleUtils'
 import { SKILL_ROLE_TAGS, filterSkills, groupSkillsBySect, summarizeRoleTags } from '../lib/skillCatalog'
-import type { IdentitySkill, RoleTag, Skill } from '../types/models'
+import type { Character, RoleTag, Skill } from '../types/models'
 
 interface SkillCatalogPageProps {
   skills: Skill[]
-  identitySkills: IdentitySkill[]
+  characters: Character[]
   /** 已解析场次：用于统计每个心法在约战中的出场次数 */
   sessions: ResolvedSession[]
   syncStatus: SyncStatus
@@ -21,11 +21,11 @@ interface SkillCatalogPageProps {
  * 心法图鉴页（V2.1 阶段 1：按门派分组 + 搜索 + 定位标签）：
  *  - 按 19 个门派 + 无相楼流派分组展示全部心法卡片，每个心法显示图标、名称、门派、定位标签（输出 / 奶 / T）与说明；
  *  - 顶部支持按名称 / 门派 / 定位 / 说明搜索，以及按定位标签（输出 / 奶 / T）过滤；
- *  - 卡片底部展示「几个身份拥有 / 几次约战出场」，数据分别来自 identity_skills 与 session_seats。
+ *  - 卡片底部展示「几个角色拥有 / 几次约战出场」，数据分别来自 characters 与 session_seats。
  */
 export function SkillCatalogPage({
   skills,
-  identitySkills,
+  characters,
   sessions,
   syncStatus,
   syncError,
@@ -38,8 +38,8 @@ export function SkillCatalogPage({
 
   const { ownerCountBySkill, seatCountBySkill } = useMemo(() => {
     const ownerCounts = new Map<number, number>()
-    for (const row of identitySkills) {
-      ownerCounts.set(row.skill_id, (ownerCounts.get(row.skill_id) ?? 0) + 1)
+    for (const character of characters) {
+      ownerCounts.set(character.skill_id, (ownerCounts.get(character.skill_id) ?? 0) + 1)
     }
 
     const seatCounts = new Map<number, number>()
@@ -51,7 +51,7 @@ export function SkillCatalogPage({
     }
 
     return { ownerCountBySkill: ownerCounts, seatCountBySkill: seatCounts }
-  }, [identitySkills, sessions])
+  }, [characters, sessions])
 
   const filteredSkills = useMemo(() => filterSkills(skills, keyword, roleFilter), [skills, keyword, roleFilter])
   const groupedSkills = useMemo(() => groupSkillsBySect(filteredSkills), [filteredSkills])

@@ -4,7 +4,7 @@ import type { Skill } from '../../types/models'
 
 interface SkillCardProps {
   skill: Skill
-  /** 拥有该心法的游戏身份数量（来自 identity_skills） */
+  /** 拥有该心法的角色数量（来自 characters.skill_id） */
   ownerCount: number
   /** 该心法在约战中的出场席位次数（来自 session_seats） */
   seatCount: number
@@ -45,7 +45,7 @@ export function SkillCard({ skill, ownerCount, seatCount, onEdit }: SkillCardPro
 
       <footer className="skill-card__meta">
         <span className="skill-card__stat">
-          <strong>{ownerCount}</strong> 个身份拥有
+          <strong>{ownerCount}</strong> 个角色拥有
         </span>
         <span className="skill-card__stat">
           <strong>{seatCount}</strong> 次约战出场

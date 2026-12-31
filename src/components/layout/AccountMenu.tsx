@@ -60,7 +60,7 @@ export function AccountMenu({ user, onOpenAdmin, onChangePassword, onSignOut }: 
         <div className="identity-popover" role="dialog" aria-label="账号菜单">
           <div className="identity-popover__head">
             <strong>{user.username}</strong>
-            <p>{ROLE_LABELS[user.role]} · 一个账号可在「我的身份」管理多个游戏身份</p>
+            <p>{ROLE_LABELS[user.role]} · 一个账号可在「我的账号/角色」管理多个剑网三账号与角色</p>
           </div>
           <div className="account-menu__actions">
             <button
