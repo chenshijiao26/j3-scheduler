@@ -1,80 +1,89 @@
 import { useMemo } from 'react'
-import { TeammateCard } from '../components/roster/TeammateCard'
+import { IdentityCard } from '../components/roster/IdentityCard'
 import type { SyncStatus } from '../hooks/useScheduleData'
-import { buildSkillMap, buildTeammateProfile, getTeammateSkills, groupSkillIdsByTeammate } from '../lib/rosterUtils'
+import { buildIdentityProfile, buildSkillMap, getIdentitySkills, groupSkillIdsByIdentity } from '../lib/rosterUtils'
 import type { ResolvedSession } from '../lib/scheduleUtils'
-import type { Skill, Teammate, TeammateSkill } from '../types/models'
+import type { GameIdentity, IdentitySkill, Skill } from '../types/models'
 
 interface RosterPageProps {
-  teammates: Teammate[]
-  teammateSkills: TeammateSkill[]
+  identities: GameIdentity[]
+  identitySkills: IdentitySkill[]
   skills: Skill[]
-  /** 已解析场次：用于统计每位队友参与的场次数，并作为队友档案的数据来源 */
+  /** 已解析场次：用于统计每个身份参与的场次数，并作为身份档案的数据来源 */
   sessions: ResolvedSession[]
+  /** 当前登录账号 id：只有本人名下身份才显示编辑 / 归档 / 删除 */
+  currentUserId: number
   syncStatus: SyncStatus
   syncError: string
-  onAddTeammate: () => void
-  onEditTeammate: (teammate: Teammate) => void
-  onDeleteTeammate: (teammate: Teammate) => void
-  onOpenProfile: (teammate: Teammate) => void
+  onAddIdentity: () => void
+  onEditIdentity: (identity: GameIdentity) => void
+  onDeleteIdentity: (identity: GameIdentity) => void
+  onToggleArchive: (identity: GameIdentity) => void
+  onOpenProfile: (identity: GameIdentity) => void
   onRetrySync: () => void
 }
 
 /**
- * 队友名册页：
- *  - 卡片网格展示所有群友：头像（首字 + 底色）、昵称、关联角色、擅长心法标签；
- *  - 支持新增、编辑、删除队友；
- *  - 点击卡片打开「队友档案」弹窗。
+ * 身份名册页（原「队友名册」）：
+ *  - 卡片网格展示全站所有游戏身份：所属账号、身份昵称、绑定角色、心法标签、参与场次；
+ *  - 只有本人名下的身份在这里可编辑 / 归档 / 删除，其他人的身份只读；管理员可在管理后台治理任意身份；
+ *  - 点击卡片打开「身份档案」弹窗（含所属账号、绑定角色、心法、排班安排与复制）。
  */
 export function RosterPage({
-  teammates,
-  teammateSkills,
+  identities,
+  identitySkills,
   skills,
   sessions,
+  currentUserId,
   syncStatus,
   syncError,
-  onAddTeammate,
-  onEditTeammate,
-  onDeleteTeammate,
+  onAddIdentity,
+  onEditIdentity,
+  onDeleteIdentity,
+  onToggleArchive,
   onOpenProfile,
   onRetrySync,
 }: RosterPageProps) {
-  // 心法 id → 心法对象、队友 id → 擅长心法 id 列表
   const skillMap = useMemo(() => buildSkillMap(skills), [skills])
-  const skillIdsByTeammate = useMemo(() => groupSkillIdsByTeammate(teammateSkills), [teammateSkills])
+  const skillIdsByIdentity = useMemo(() => groupSkillIdsByIdentity(identitySkills), [identitySkills])
 
-  // 每位队友的擅长心法与参与场次数（一次算好，避免每张卡片重复遍历场次）
-  const rosterItems = useMemo(
-    () =>
-      teammates.map((teammate) => ({
-        teammate,
-        skills: getTeammateSkills(teammate.id, skillIdsByTeammate, skillMap),
-        sessionCount: buildTeammateProfile(teammate, sessions).sessionCount,
-      })),
-    [teammates, skillIdsByTeammate, skillMap, sessions],
+  // 未归档的排前面，归档的排后面；同组按 id 保持稳定顺序
+  const sortedIdentities = useMemo(
+    () => [...identities].sort((a, b) => Number(a.is_archived) - Number(b.is_archived) || a.id - b.id),
+    [identities],
   )
 
-  const isFirstLoading = syncStatus === 'loading' && teammates.length === 0
+  const rosterItems = useMemo(
+    () =>
+      sortedIdentities.map((identity) => ({
+        identity,
+        skills: getIdentitySkills(identity.id, skillIdsByIdentity, skillMap),
+        sessionCount: buildIdentityProfile(identity, sessions).sessionCount,
+      })),
+    [sortedIdentities, skillIdsByIdentity, skillMap, sessions],
+  )
+
+  const isFirstLoading = syncStatus === 'loading' && identities.length === 0
 
   return (
     <div className="roster-page">
       <div className="schedule-head">
         <div>
-          <h2 className="schedule-head__title">队友名册</h2>
+          <h2 className="schedule-head__title">身份名册</h2>
           <p className="schedule-head__desc">
-            共 {teammates.length} 位群友 · 点击卡片查看队友档案，档案里的约战安排可一键复制发群
+            共 {identities.length} 个游戏身份 · 点击卡片查看身份档案（所属账号、绑定角色、心法与排班），约战安排可一键复制发群
           </p>
         </div>
-        <button type="button" className="btn btn--primary" onClick={onAddTeammate}>
+        <button type="button" className="btn btn--primary" onClick={onAddIdentity}>
           <span className="btn__plus" aria-hidden="true">
             ＋
           </span>
-          新增队友
+          新增我的身份
         </button>
       </div>
 
       {isFirstLoading && (
-        <div className="roster-grid" aria-label="正在加载队友名册">
+        <div className="roster-grid" aria-label="正在加载身份名册">
           {[0, 1, 2, 3, 4, 5].map((item) => (
             <div className="teammate-card teammate-card--skeleton" key={item}>
               <div className="teammate-card__sk-top">
@@ -90,9 +99,9 @@ export function RosterPage({
         </div>
       )}
 
-      {syncStatus === 'error' && teammates.length === 0 && (
+      {syncStatus === 'error' && identities.length === 0 && (
         <div className="empty-panel empty-panel--error">
-          <strong>队友名册加载失败</strong>
+          <strong>身份名册加载失败</strong>
           <p>{syncError || '请检查网络后重试'}</p>
           <button type="button" className="btn btn--soft" onClick={onRetrySync}>
             重新同步
@@ -100,30 +109,32 @@ export function RosterPage({
         </div>
       )}
 
-      {!isFirstLoading && !(syncStatus === 'error' && teammates.length === 0) && teammates.length === 0 && (
+      {!isFirstLoading && !(syncStatus === 'error' && identities.length === 0) && identities.length === 0 && (
         <div className="empty-panel">
           <span className="empty-panel__icon" aria-hidden="true">
-            友
+            身
           </span>
-          <strong>名册里还没有队友</strong>
-          <p>点击「新增队友」把常一起打竞技场的群友加进来，之后就能在新建场次时直接选到他们。</p>
-          <button type="button" className="btn btn--primary" onClick={onAddTeammate}>
-            ＋ 新增队友
+          <strong>名册里还没有游戏身份</strong>
+          <p>点击「新增我的身份」创建你的第一个角色并绑定心法，之后就能在排班与报名时选择上阵。</p>
+          <button type="button" className="btn btn--primary" onClick={onAddIdentity}>
+            ＋ 新增我的身份
           </button>
         </div>
       )}
 
       {rosterItems.length > 0 && (
         <div className="roster-grid">
-          {rosterItems.map(({ teammate, skills: teammateSkillList, sessionCount }) => (
-            <TeammateCard
-              key={teammate.id}
-              teammate={teammate}
-              skills={teammateSkillList}
+          {rosterItems.map(({ identity, skills: identitySkillList, sessionCount }) => (
+            <IdentityCard
+              key={identity.id}
+              identity={identity}
+              skills={identitySkillList}
               sessionCount={sessionCount}
+              canEdit={identity.user_id === currentUserId}
               onOpenProfile={onOpenProfile}
-              onEdit={onEditTeammate}
-              onDelete={onDeleteTeammate}
+              onEdit={onEditIdentity}
+              onToggleArchive={onToggleArchive}
+              onDelete={onDeleteIdentity}
             />
           ))}
         </div>

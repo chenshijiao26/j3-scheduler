@@ -15,8 +15,9 @@ import type { ResolvedSeat, ResolvedSession } from '../lib/scheduleUtils'
 interface SchedulePageProps {
   /** 已解析好的场次（含席位、就位人数；包含已取消的场次，用于展示已取消记录） */
   sessions: ResolvedSession[]
-  /** 当前群友昵称：决定每张卡片上能看到哪些操作按钮 */
-  currentNickname: string | null
+  /** 当前登录账号：决定每张卡片上能看到哪些操作按钮与「我的报名」归属 */
+  currentUserId: number | null
+  currentUsername: string | null
   syncStatus: SyncStatus
   syncError: string
   /** 新建场次成功后，通知日程页跳到对应周并定位到该日期（nonce 用于让同一日期也能重复触发） */
@@ -42,7 +43,8 @@ interface SchedulePageProps {
  */
 export function SchedulePage({
   sessions,
-  currentNickname,
+  currentUserId,
+  currentUsername,
   syncStatus,
   syncError,
   focusTarget,
@@ -201,7 +203,8 @@ export function SchedulePage({
               <SessionCard
                 key={session.id}
                 session={session}
-                currentNickname={currentNickname}
+                currentUserId={currentUserId}
+                currentUsername={currentUsername}
                 onCopy={onCopySession}
                 onEdit={onEditSession}
                 onDelete={onDeleteSession}

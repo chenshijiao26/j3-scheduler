@@ -2,26 +2,32 @@ import { formatMonthDay, parseDateKey } from './dateUtils'
 import type { ResolvedSeat, ResolvedSession } from './scheduleUtils'
 
 /**
- * 第三阶段：协作规则（业务层权限 + 席位冲突校验）。
- * 说明：云数据库对登录用户开放读写，「只有创建人可编辑 / 删除」由这里与页面共同把关：
- *   - 页面只给创建人渲染编辑 / 删除 / 取消 / 锁定按钮；
- *   - App 的点击处理函数会再次校验身份，防止绕过界面直接触发。
+ * 协作规则（业务层权限 + 席位冲突校验）：
+ *  - 创建人按账号 id 判断（兼容历史数据按 creator_name 昵称判断）；
+ *  - 同一身份同一时间段不能出现在两场进行中的约战里；
+ *  - 同一场约战内同一身份只能出现一次（即使选不同心法也不行）→ 对应剑三同账号不同心法不能同时组队；
+ *  - 报名者本人（按账号 id，兼容历史昵称）才能调整 / 取消自己报名的席位。
  */
 
-/** 当前群友昵称是否是这场约战的创建人（创建人昵称快照存在 sessions.creator_name） */
-export function isSessionCreator(session: Pick<ResolvedSession, 'creator_name'>, nickname: string | null): boolean {
-  return Boolean(nickname && session.creator_name === nickname)
+/** 当前登录账号是否是这场约战的创建人 */
+export function isSessionCreator(
+  session: Pick<ResolvedSession, 'creator_user_id' | 'creator_name'>,
+  userId: number | null,
+  username: string | null,
+): boolean {
+  if (session.creator_user_id != null) return userId != null && session.creator_user_id === userId
+  return Boolean(username && session.creator_name === username)
 }
 
 /**
- * 查找某位队友在指定日期时间段内的冲突场次：
+ * 查找某个游戏身份在指定日期时间段内的冲突场次：
  * 同一日期、时间区间有重叠（start < 对方结束 && end > 对方开始）且状态为进行中的场次里，
- * 只要该队友已占据任意一个席位，就视为冲突。
+ * 只要该身份已占据任意一个席位，就视为冲突。
  * excludeSessionId 用于编辑场次时排除自己。
  */
-export function findTeammateConflict(
+export function findIdentityConflict(
   sessions: ResolvedSession[],
-  teammateId: number,
+  identityId: number,
   playDate: string,
   startTime: string,
   endTime: string,
@@ -33,28 +39,31 @@ export function findTeammateConflict(
     if (session.play_date !== playDate) continue
     // 时间段重叠：HH:MM 字符串可直接比较大小
     if (!(startTime < session.end_time && endTime > session.start_time)) continue
-    if (session.seats.some((seat) => seat.teammate?.id === teammateId)) return session
+    if (session.seats.some((seat) => seat.identity?.id === identityId)) return session
   }
   return null
 }
 
-/** 冲突提示文案：青衫酌酒 在 12月31日 19:00-21:00 已有约战安排，同一时间不能重复上阵 */
-export function describeTeammateConflict(teammateName: string, conflict: ResolvedSession): string {
+/** 冲突提示文案：身份「青衫酌酒」在 12月31日 19:00-21:00 已有约战安排，同一时间不能重复上阵 */
+export function describeIdentityConflict(identityName: string, conflict: ResolvedSession): string {
   const date = parseDateKey(conflict.play_date)
-  return `「${teammateName}」在 ${formatMonthDay(date)} ${conflict.start_time}-${conflict.end_time} 已有约战安排，同一时间不能重复上阵`
+  return `身份「${identityName}」在 ${formatMonthDay(date)} ${conflict.start_time}-${conflict.end_time} 已有约战安排，同一身份同一时间不能重复上阵`
 }
 
-/** 某位队友是否已经在这场约战的某个席位上 */
-export function isTeammateSeatedInSession(session: ResolvedSession, teammateId: number): boolean {
-  return session.seats.some((seat) => seat.teammate?.id === teammateId)
+/** 某个身份是否已经在这场约战的某个席位上（同身份不可重复同队） */
+export function isIdentitySeatedInSession(session: ResolvedSession, identityId: number): boolean {
+  return session.seats.some((seat) => seat.identity?.id === identityId)
 }
 
-/**
- * 报名入座的席位是否允许报名者本人取消 / 调整心法：
- * 必须是自己报名的席位（signed_up_by === 当前昵称），且创建人尚未锁定排班（is_locked === false）。
- */
-export function canSignerManageSeat(seat: ResolvedSeat, nickname: string | null): boolean {
-  return Boolean(nickname && seat.signedUpBy && seat.signedUpBy === nickname && !seat.isLocked)
+/** 某个席位是否由当前登录账号报名（用于展示「我的报名」与调整 / 取消按钮） */
+export function isSeatSignedUpByUser(seat: ResolvedSeat, userId: number | null, username: string | null): boolean {
+  if (seat.signedUpByUserId != null) return userId != null && seat.signedUpByUserId === userId
+  return Boolean(username && seat.signedUpBy && seat.signedUpBy === username)
+}
+
+/** 报名者本人可以调整 / 取消自己报名的席位（需要未锁定） */
+export function canSignerManageSeat(seat: ResolvedSeat, userId: number | null, username: string | null): boolean {
+  return Boolean(isSeatSignedUpByUser(seat, userId, username) && !seat.isLocked)
 }
 
 /** 这场约战是否已由创建人锁定排班（三个席位都已锁定） */

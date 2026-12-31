@@ -1,28 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { POLL_INTERVAL_MS, apiGet } from '../lib/apiClient'
-import type { ArenaSession, Skill, Teammate, TeammateSkill } from '../types/models'
+import type { ArenaSession, GameIdentity, IdentitySkill, Skill } from '../types/models'
 
 export type SyncStatus = 'loading' | 'synced' | 'error'
 
 interface BootstrapPayload {
   sessions: ArenaSession[]
-  teammates: Teammate[]
-  teammateSkills: TeammateSkill[]
+  identities: GameIdentity[]
+  identitySkills: IdentitySkill[]
   skills: Skill[]
 }
 
 /**
- * 登录后需要的数据：场次 + 队友 + 心法 + 擅长心法关联。
+ * 登录后需要的数据：场次 + 游戏身份 + 身份心法 + 心法图鉴。
  *
- * 同步方式（自建后端，一次请求拿全量数据，默认每 30 秒轮询，降低资源消耗）：
+ * 同步方式（自建后端，一次请求拿全量数据，默认每 30 秒轮询）：
  *  - 未登录时 enabled=false，完全不请求业务数据；
  *  - 页面不可见时暂停轮询，切回标签页 / 窗口聚焦立即刷新；
  *  - 写操作成功后由调用方 reload() 主动拉取最新数据。
  */
 export function useScheduleData(enabled: boolean) {
   const [sessions, setSessions] = useState<ArenaSession[]>([])
-  const [teammates, setTeammates] = useState<Teammate[]>([])
-  const [teammateSkills, setTeammateSkills] = useState<TeammateSkill[]>([])
+  const [identities, setIdentities] = useState<GameIdentity[]>([])
+  const [identitySkills, setIdentitySkills] = useState<IdentitySkill[]>([])
   const [skills, setSkills] = useState<Skill[]>([])
   const [status, setStatus] = useState<SyncStatus>('loading')
   const [errorMessage, setErrorMessage] = useState('')
@@ -36,8 +36,8 @@ export function useScheduleData(enabled: boolean) {
     try {
       const payload = await apiGet<BootstrapPayload>('/api/bootstrap')
       setSessions(payload.sessions)
-      setTeammates(payload.teammates)
-      setTeammateSkills(payload.teammateSkills)
+      setIdentities(payload.identities)
+      setIdentitySkills(payload.identitySkills)
       setSkills(payload.skills)
       setStatus('synced')
       setErrorMessage('')
@@ -53,8 +53,8 @@ export function useScheduleData(enabled: boolean) {
   useEffect(() => {
     if (!enabled) {
       setSessions([])
-      setTeammates([])
-      setTeammateSkills([])
+      setIdentities([])
+      setIdentitySkills([])
       setSkills([])
       setStatus('loading')
       setErrorMessage('')
@@ -86,8 +86,8 @@ export function useScheduleData(enabled: boolean) {
 
   return {
     sessions,
-    teammates,
-    teammateSkills,
+    identities,
+    identitySkills,
     skills,
     status,
     errorMessage,

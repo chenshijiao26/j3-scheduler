@@ -3,8 +3,8 @@ import type { Skill } from '../../types/models'
 
 interface SkillCardProps {
   skill: Skill
-  /** 擅长该心法的队友人数（来自 teammate_skills） */
-  teammateCount: number
+  /** 拥有该心法的游戏身份数量（来自 identity_skills） */
+  ownerCount: number
   /** 该心法在约战中的出场席位次数（来自 session_seats） */
   seatCount: number
   onEdit: (skill: Skill) => void
@@ -14,7 +14,7 @@ interface SkillCardProps {
  * 心法图鉴里的单个心法卡片：
  * 图标（圆形渐变 + 1~2 字）、名称、所属门派、说明，以及使用情况统计与「编辑」入口。
  */
-export function SkillCard({ skill, teammateCount, seatCount, onEdit }: SkillCardProps) {
+export function SkillCard({ skill, ownerCount, seatCount, onEdit }: SkillCardProps) {
   return (
     <article className="skill-card">
       <div className="skill-card__head">
@@ -40,7 +40,7 @@ export function SkillCard({ skill, teammateCount, seatCount, onEdit }: SkillCard
 
       <footer className="skill-card__meta">
         <span className="skill-card__stat">
-          <strong>{teammateCount}</strong> 位队友擅长
+          <strong>{ownerCount}</strong> 个身份拥有
         </span>
         <span className="skill-card__stat">
           <strong>{seatCount}</strong> 次约战出场
