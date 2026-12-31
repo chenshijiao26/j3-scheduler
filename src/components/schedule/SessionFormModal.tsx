@@ -3,6 +3,7 @@ import { addDays, parseDateKey, toDateKey } from '../../lib/dateUtils'
 import { cx, getSeatLabel } from '../../lib/displayUtils'
 import type { ResolvedSession } from '../../lib/scheduleUtils'
 import { describeIdentityConflict, findIdentityConflict } from '../../lib/sessionRules'
+import { groupSkillsBySect } from '../../lib/skillCatalog'
 import {
   clampTeamSize,
   findTeamMode,
@@ -499,10 +500,15 @@ export function SessionFormModal({
                     {seat.identityId == null && <option value="">请先选择身份</option>}
                     {seat.identityId != null && ownedSkills.length === 0 && <option value="">该身份暂无可用心法</option>}
                     {seat.identityId != null && ownedSkills.length > 0 && <option value="">选择心法</option>}
-                    {ownedSkills.map((skill) => (
-                      <option key={skill.id} value={skill.id}>
-                        {skill.name}
-                      </option>
+                    {groupSkillsBySect(ownedSkills).map((group) => (
+                      <optgroup key={group.sect} label={group.sect}>
+                        {group.skills.map((skill) => (
+                          <option key={skill.id} value={skill.id}>
+                            {skill.name}
+                            {skill.role_tag ? `（${skill.role_tag}）` : ''}
+                          </option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
                   <button

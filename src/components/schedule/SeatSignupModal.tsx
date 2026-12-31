@@ -5,6 +5,7 @@ import type { ResolvedSeat, ResolvedSession } from '../../lib/scheduleUtils'
 import { isIdentitySeatedInSession } from '../../lib/sessionRules'
 import type { GameIdentity, Skill } from '../../types/models'
 import { Modal } from '../common/Modal'
+import { SkillPicker } from '../skills/SkillPicker'
 
 interface SeatSignupModalProps {
   /** signup：空席位报名；adjust：报名者调整自己席位的心法 */
@@ -215,32 +216,16 @@ export function SeatSignupModal({
                 : '这个身份还没有绑定心法，请先到「我的身份」编辑补充心法后再报名。'}
             </p>
           ) : (
-            <div className="skill-picker" role="group" aria-label="选择心法">
-              {skillOptions.map((skill) => {
-                const active = selectedSkillId === skill.id
-                return (
-                  <button
-                    key={skill.id}
-                    type="button"
-                    className={cx('skill-option', active && 'is-active')}
-                    aria-pressed={active}
-                    disabled={submitting}
-                    onClick={() => {
-                      setErrorMessage('')
-                      setSelectedSkillId(skill.id)
-                    }}
-                  >
-                    <i style={{ background: skill.color }} aria-hidden="true" />
-                    {skill.name}
-                    {active && (
-                      <span className="skill-option__check" aria-hidden="true">
-                        ✓
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
+            <SkillPicker
+              skills={skillOptions}
+              selectedIds={selectedSkillId != null ? [selectedSkillId] : []}
+              onToggle={(skillId) => {
+                setErrorMessage('')
+                setSelectedSkillId(skillId)
+              }}
+              disabled={submitting}
+              label={isAdjust ? '选择新的心法' : '选择心法'}
+            />
           )}
         </div>
 

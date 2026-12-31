@@ -1,3 +1,6 @@
+/** 心法定位标签（V2.1 阶段 1）：输出 / 奶 / T */
+export type RoleTag = '输出' | '奶' | 'T'
+
 /** 心法：对应 skills 表（心法图鉴） */
 export interface Skill {
   id: number
@@ -6,8 +9,12 @@ export interface Skill {
   icon_text: string
   /** 图标主色（十六进制） */
   color: string
-  /** 所属门派，例如「万花」 */
+  /** 旧版门派字段（兼容历史数据；新代码请使用 sect） */
   category: string | null
+  /** 所属门派 / 流派，例如「万花」「无相楼」（V2.1 阶段 1） */
+  sect: string | null
+  /** 定位标签：输出 / 奶 / T（V2.1 阶段 1） */
+  role_tag: RoleTag | null
   description: string | null
 }
 
@@ -113,8 +120,10 @@ export interface SkillInput {
   iconText: string
   /** 图标主色（十六进制） */
   color: string
-  /** 所属门派（选填） */
-  category: string
+  /** 所属门派 / 流派（必填，V2.1 阶段 1） */
+  sect: string
+  /** 定位标签：输出 / 奶 / T（必填，V2.1 阶段 1） */
+  roleTag: RoleTag
   /** 一句话说明（选填） */
   description: string
 }

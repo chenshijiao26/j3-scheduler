@@ -636,8 +636,8 @@ export default function App() {
 
   const editingSkillId = skillForm?.mode === 'edit' ? skillForm.skill.id : null
   const skillExistingNames = skills.filter((item) => item.id !== editingSkillId).map((item) => item.name)
-  const skillCategories = Array.from(
-    new Set(skills.map((item) => item.category).filter((category): category is string => Boolean(category))),
+  const skillExistingSects = Array.from(
+    new Set(skills.map((item) => (item.sect || item.category || '').trim()).filter(Boolean)),
   )
 
   // 登录墙：未登录状态不渲染任何业务内容，也不发起任何业务数据请求
@@ -910,7 +910,7 @@ export default function App() {
           mode={skillForm.mode}
           skill={skillForm.mode === 'edit' ? skillForm.skill : undefined}
           existingNames={skillExistingNames}
-          categories={skillCategories}
+          existingSects={skillExistingSects}
           onClose={() => setSkillForm(null)}
           onSubmit={handleSubmitSkill}
         />

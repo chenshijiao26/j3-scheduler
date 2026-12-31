@@ -3,6 +3,7 @@ import { COLOR_PALETTE, isValidHexColor } from '../../lib/colorPalette'
 import { cx, darkenColor, getInitial } from '../../lib/displayUtils'
 import type { GameIdentity, IdentityInput, Skill } from '../../types/models'
 import { Modal } from '../common/Modal'
+import { SkillPicker } from '../skills/SkillPicker'
 
 interface IdentityFormModalProps {
   mode: 'create' | 'edit'
@@ -213,33 +214,19 @@ export function IdentityFormModal({
 
         <div className="form-field">
           <span className="form-field__label">
-            该身份拥有的心法（可多选，至少 1 个；已选 {selectedSkillIds.length} 个）
+            该身份拥有的心法（按门派分组，可搜索、可多选，至少 1 个；已选 {selectedSkillIds.length} 个）
           </span>
-          <div className="skill-picker">
-            {skills.map((skill) => {
-              const active = selectedSkillIds.includes(skill.id)
-              return (
-                <button
-                  key={skill.id}
-                  type="button"
-                  className={cx('skill-option', active && 'is-active')}
-                  aria-pressed={active}
-                  onClick={() => toggleSkill(skill.id)}
-                >
-                  <i style={{ background: skill.color }} aria-hidden="true" />
-                  {skill.name}
-                  {active && (
-                    <span className="skill-option__check" aria-hidden="true">
-                      ✓
-                    </span>
-                  )}
-                </button>
-              )
-            })}
-            {skills.length === 0 && (
-              <p className="form-hint">心法图鉴里还没有心法，可先到「心法图鉴」新增心法后再来绑定。</p>
-            )}
-          </div>
+          <SkillPicker
+            skills={skills}
+            selectedIds={selectedSkillIds}
+            onToggle={toggleSkill}
+            multiple
+            disabled={submitting}
+            label="选择该身份拥有的心法"
+          />
+          {skills.length === 0 && (
+            <p className="form-hint">心法图鉴里还没有心法，可先到「心法图鉴」新增心法后再来绑定。</p>
+          )}
           <p className="form-hint form-hint--info">
             排班与报名时，席位只能绑定「该身份 + 它拥有的一个心法」；同一身份在一场约战里只能出现一次。
           </p>

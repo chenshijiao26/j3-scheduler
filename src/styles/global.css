@@ -3617,3 +3617,324 @@ p {
     justify-content: center;
   }
 }
+
+/* ==========================================================================
+   V2.1 阶段 1：心法门派 / 定位标签、图鉴分组搜索与选择器
+   ========================================================================== */
+
+.role-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.role-tag--sm {
+  height: 18px;
+  padding: 0 6px;
+  font-size: 10.5px;
+}
+
+.role-tag--dps {
+  background: #fff1f0;
+  border-color: #ffd6d1;
+  color: #c2410c;
+}
+
+.role-tag--heal {
+  background: #ecfdf5;
+  border-color: #bbf7d0;
+  color: #15803d;
+}
+
+.role-tag--tank {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.skill-card__meta-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.skill-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+.skill-search {
+  flex: 1 1 260px;
+  min-width: 200px;
+}
+
+.skill-search__input,
+.skill-picker__search input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.12s, box-shadow 0.12s, background 0.12s;
+}
+
+.skill-search__input:focus,
+.skill-picker__search input:focus {
+  border-color: var(--primary);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.filter-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s, color 0.12s;
+}
+
+.filter-chip:hover {
+  border-color: var(--primary-border);
+  color: var(--primary-strong);
+}
+
+.filter-chip.is-active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary-strong);
+}
+
+.filter-chip__count {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0 5px;
+  height: 17px;
+  line-height: 17px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+
+.filter-chip.is-active .filter-chip__count {
+  background: #fff;
+  color: var(--primary-strong);
+}
+
+.skill-toolbar__result {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.sect-group {
+  margin-bottom: 20px;
+}
+
+.sect-group__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  padding: 0 2px;
+}
+
+.sect-group__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sect-group__name {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.sect-kind {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sect-kind--style {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.sect-group__count {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sect-group__summary {
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* 按门派分组、可搜索的心法选择器 */
+.skill-picker--grouped {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  gap: 10px;
+  max-height: 340px;
+  overflow-y: auto;
+  padding: 10px;
+}
+
+.skill-picker__search {
+  position: sticky;
+  top: -10px;
+  z-index: 1;
+  padding: 2px 0 4px;
+  background: var(--surface-soft);
+}
+
+.skill-picker__group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.skill-picker__group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.skill-picker__sect {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+
+.skill-picker__group-count {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.skill-picker__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.skill-picker__empty {
+  padding: 10px 2px;
+}
+
+.skill-option__name {
+  line-height: 1;
+}
+
+.skill-option:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* 定位标签单选（心法编辑弹窗） */
+.role-tag-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 40px;
+}
+
+.role-tag-option {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.12s, box-shadow 0.12s, background 0.12s, color 0.12s;
+}
+
+.role-tag-option:hover {
+  border-color: var(--primary-border);
+}
+
+.role-tag-option.is-active {
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+  border-color: currentColor;
+}
+
+.role-tag-option.role-tag--dps { color: #c2410c; background: #fff1f0; }
+.role-tag-option.role-tag--heal { color: #15803d; background: #ecfdf5; }
+.role-tag-option.role-tag--tank { color: #1d4ed8; background: #eff6ff; }
+
+@media (max-width: 760px) {
+  .skill-toolbar {
+    padding: 10px;
+  }
+
+  .skill-search {
+    flex: 1 1 100%;
+  }
+
+  .skill-toolbar__result {
+    width: 100%;
+  }
+
+  .sect-group__summary {
+    border-left: none;
+    padding-left: 0;
+  }
+
+  .sect-group__head {
+    align-items: flex-start;
+  }
+}
