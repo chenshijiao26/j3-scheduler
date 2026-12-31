@@ -1,5 +1,5 @@
 /**
- * 后端 API 回归测试（V2 阶段 4）：
+ * 后端 API 回归测试（V2.1 阶段 1）：
  *   npm run test:api
  *
  * 特点：零外部依赖 —— 自动挑选空闲端口、创建临时 SQLite 数据库并启动 server.mjs，
@@ -11,13 +11,15 @@
  *  5. 多组队模式与动态席位：22PVP 固定 2 人、55PVP 动态缩放席位、25 人场次 25 席；
  *  6. 管理员强制调整：保留创建身份、标注 admin_adjusted、普通用户越权 403；
  *  7. 心法引用保护与安全边界：不能删自己、不能删 / 降级最后一个管理员；
- *  8. 审计日志：关键操作落库、筛选、分页、权限校验。
+ *  8. 审计日志：关键操作落库、筛选、分页、权限校验；
+ *  9. V2.1 阶段 1：32 个标准心法 / 20 个门派流派 / 定位标签完整，迁移幂等且旧排班引用不丢。
  */
 import { spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -206,12 +208,12 @@ async function main() {
     r = await alice('GET', '/api/admin/audit-logs')
     check('普通用户访问审计日志接口返回 403', r.status === 403, `实际 ${r.status}`)
 
-    /* ------------------------------ 4. V1 数据兼容 ------------------------------ */
+    /* ------------------------------ 4. V1 数据兼容 + V2.1 心法目录补全 ------------------------------ */
     let boot = await admin('GET', '/api/bootstrap')
     boot = boot.json
     check(
-      'V1 历史数据已迁移：26 个心法、2 场默认 33PVP / 3 人的历史场次、6 个映射身份',
-      boot?.skills?.length === 26 &&
+      'V1 历史数据已迁移：32 个心法、2 场默认 33PVP / 3 人的历史场次、6 个映射身份',
+      boot?.skills?.length === 32 &&
         boot?.sessions?.length === 2 &&
         boot.sessions.every((s) => s.mode === '33PVP' && s.team_size === 3 && s.seats.length === 3) &&
         boot?.identities?.length === 6,
@@ -220,6 +222,73 @@ async function main() {
         sessions: boot?.sessions?.length,
         identities: boot?.identities?.length,
       }),
+    )
+
+    const EXPECTED_SKILLS = [
+      ['七秀', '冰心诀', '输出'],
+      ['七秀', '云裳心经', '奶'],
+      ['万花', '花间游', '输出'],
+      ['万花', '离经易道', '奶'],
+      ['少林', '易筋经', '输出'],
+      ['少林', '洗髓经', 'T'],
+      ['纯阳', '紫霞功', '输出'],
+      ['纯阳', '太虚剑意', '输出'],
+      ['天策', '傲血战意', '输出'],
+      ['天策', '铁牢律', 'T'],
+      ['藏剑', '山居剑意', '输出'],
+      ['藏剑', '问水诀', '输出'],
+      ['五毒', '毒经', '输出'],
+      ['五毒', '补天诀', '奶'],
+      ['唐门', '惊羽诀', '输出'],
+      ['唐门', '天罗诡道', '输出'],
+      ['丐帮', '笑尘诀', '输出'],
+      ['明教', '焚影圣诀', '输出'],
+      ['明教', '明尊琉璃体', 'T'],
+      ['苍云', '分山劲', '输出'],
+      ['苍云', '铁骨衣', 'T'],
+      ['长歌', '莫问', '输出'],
+      ['长歌', '相知', '奶'],
+      ['霸刀', '北傲诀', '输出'],
+      ['蓬莱', '凌海诀', '输出'],
+      ['凌雪', '隐龙诀', '输出'],
+      ['衍天', '太玄经', '输出'],
+      ['药宗', '无方', '输出'],
+      ['药宗', '灵素', '奶'],
+      ['刀宗', '孤锋诀', '输出'],
+      ['万灵', '山海心诀', '输出'],
+      ['无相楼', '幽罗引', '输出'],
+    ]
+    const actualSkillKeys = (boot?.skills || []).map((s) => `${s.sect}|${s.name}|${s.role_tag}`)
+    const missingSkills = EXPECTED_SKILLS.map(([sect, name, role]) => `${sect}|${name}|${role}`).filter(
+      (key) => !actualSkillKeys.includes(key),
+    )
+    check(
+      '32 个标准心法全部存在，门派与定位标签一一对应（19 门派 + 无相楼流派）',
+      missingSkills.length === 0 && new Set((boot?.skills || []).map((s) => s.sect)).size === 20,
+      `缺少：${missingSkills.join(' , ')}；实际门派数=${new Set((boot?.skills || []).map((s) => s.sect)).size}`,
+    )
+    const roleCounts = { 输出: 0, 奶: 0, T: 0 }
+    for (const skill of boot?.skills || []) {
+      if (roleCounts[skill.role_tag] != null) roleCounts[skill.role_tag] += 1
+    }
+    check(
+      '定位标签统计正确：输出 23、奶 5、T 4，且没有缺标签的心法',
+      roleCounts['输出'] === 23 && roleCounts['奶'] === 5 && roleCounts['T'] === 4,
+      JSON.stringify(roleCounts),
+    )
+    const legacySeaSkill = (boot?.skills || []).find((s) => s.id === 24)
+    check(
+      '旧心法「山海源流」原地改名为「山海心诀」，id=24 与历史引用保持不变',
+      legacySeaSkill?.name === '山海心诀' &&
+        legacySeaSkill?.sect === '万灵' &&
+        !(boot?.skills || []).some((s) => s.name === '山海源流'),
+      JSON.stringify(legacySeaSkill),
+    )
+    check(
+      '历史场次席位的心法引用仍可解析（无孤儿 skill_id）',
+      boot.sessions.every((session) =>
+        session.seats.every((seat) => seat.skill_id == null || boot.skills.some((skill) => skill.id === seat.skill_id)),
+      ),
     )
 
     /* ------------------------------ 5. 多身份与身份治理 ------------------------------ */
@@ -544,19 +613,59 @@ async function main() {
       name: '回归测试心法',
       iconText: '测',
       color: '#2563EB',
-      category: '测试',
+      description: '临时心法（缺门派与定位）',
+    })
+    check('新增心法缺少门派 / 定位标签返回 400', r.status === 400, `实际 ${r.status}`)
+    r = await admin('POST', '/api/skills', {
+      name: '回归测试心法',
+      iconText: '测',
+      color: '#2563EB',
+      sect: '测试',
+      roleTag: '辅助',
+      description: '非法定位标签',
+    })
+    check('新增心法定位标签非法返回 400', r.status === 400, `实际 ${r.status}`)
+    r = await admin('POST', '/api/skills', {
+      name: '回归测试心法',
+      iconText: '测',
+      color: '#2563EB',
+      sect: '测试',
+      roleTag: '输出',
       description: '临时心法',
     })
-    check('管理员新增心法成功', r.status === 201, JSON.stringify(r.json))
+    check('管理员新增心法（带门派与定位标签）成功', r.status === 201, JSON.stringify(r.json))
     const newSkillId = r.json?.id
+    boot = (await admin('GET', '/api/bootstrap')).json
+    const newSkill = boot.skills.find((skill) => skill.id === newSkillId)
+    check(
+      '新增心法回传 sect / role_tag 字段正确',
+      newSkill?.sect === '测试' && newSkill?.role_tag === '输出' && newSkill?.category === '测试',
+      JSON.stringify(newSkill),
+    )
     r = await admin('PUT', `/api/skills/${newSkillId}`, {
       name: '回归测试心法·改',
       iconText: '测',
       color: '#16A34A',
-      category: '测试',
+      sect: '测试门派',
+      roleTag: '奶',
       description: '改过说明',
     })
-    check('管理员编辑心法成功', r.status === 200, JSON.stringify(r.json))
+    check('管理员编辑心法（含门派与定位标签）成功', r.status === 200, JSON.stringify(r.json))
+    boot = (await admin('GET', '/api/bootstrap')).json
+    const editedSkill = boot.skills.find((skill) => skill.id === newSkillId)
+    check(
+      '编辑后门派与定位标签已更新',
+      editedSkill?.name === '回归测试心法·改' && editedSkill?.sect === '测试门派' && editedSkill?.role_tag === '奶',
+      JSON.stringify(editedSkill),
+    )
+    r = await admin('POST', '/api/skills', {
+      name: '离经易道',
+      iconText: '离经',
+      color: '#7C5CC4',
+      sect: '万花',
+      roleTag: '奶',
+    })
+    check('新增重名心法返回 409', r.status === 409, `实际 ${r.status}`)
     r = await admin('DELETE', `/api/admin/skills/${newSkillId}`)
     check('管理员删除未被引用的心法成功', r.status === 200, JSON.stringify(r.json))
     r = await admin('DELETE', '/api/admin/skills/1')
@@ -743,6 +852,51 @@ async function main() {
     // 普通用户仍不能读审计日志
     r = await alice('GET', '/api/admin/audit-logs')
     check('普通用户访问审计日志返回 403', r.status === 403, `实际 ${r.status}`)
+
+    /* ------------------------------ 12. V2.1 心法迁移幂等性 ------------------------------ */
+    child.kill()
+    await sleep(400)
+    const runMigrateCli = () =>
+      new Promise((resolveRun, rejectRun) => {
+        const migrateChild = spawn(process.execPath, ['server/db/migrate.mjs'], {
+          cwd: projectRoot,
+          env: { ...process.env, DATABASE_PATH: dbPath },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+        let output = ''
+        migrateChild.stdout.on('data', (chunk) => (output += String(chunk)))
+        migrateChild.stderr.on('data', (chunk) => (output += String(chunk)))
+        migrateChild.on('error', rejectRun)
+        migrateChild.on('close', (code) => resolveRun({ code, output }))
+      })
+    const migrateFirst = await runMigrateCli()
+    const migrateSecond = await runMigrateCli()
+    check(
+      '重复执行迁移脚本幂等：心法补全 新增=0 更新=0 改名=0',
+      migrateFirst.code === 0 &&
+        migrateSecond.code === 0 &&
+        migrateFirst.output.includes('心法补全(新增=0 更新=0 改名=0)') &&
+        migrateSecond.output.includes('心法补全(新增=0 更新=0 改名=0)'),
+      `第一次：${migrateFirst.output.trim()}；第二次：${migrateSecond.output.trim()}`,
+    )
+    let finalSkills = []
+    let finalSeatRefs = []
+    try {
+      const db = new DatabaseSync(dbPath)
+      finalSkills = db.prepare('SELECT id, name, sect, role_tag FROM skills ORDER BY id').all()
+      finalSeatRefs = db.prepare('SELECT COUNT(*) AS n FROM session_seats WHERE skill_id IS NOT NULL').all()
+      db.close()
+    } catch (error) {
+      check('迁移后读取数据库失败', false, String(error))
+    }
+    check(
+      '重复迁移后仍为 32 个标准心法，无重复 / 无缺失且历史席位心法引用仍在',
+      finalSkills.length === 32 &&
+        !finalSkills.some((skill) => skill.name === '山海源流') &&
+        finalSkills.every((skill) => skill.sect && skill.role_tag) &&
+        Number(finalSeatRefs[0]?.n || 0) > 0,
+      JSON.stringify({ count: finalSkills.length, refs: finalSeatRefs }),
+    )
 
     console.log(`\n回归测试结果：PASS=${passed} FAIL=${failed}（审计日志总数 ${auditTotal}）`)
     if (failed > 0) {
