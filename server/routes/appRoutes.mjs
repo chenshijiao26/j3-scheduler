@@ -1,15 +1,19 @@
 /**
- * 业务数据 API（V2 阶段 3：组队模式 + 动态席位 + 管理员排班调整）。
+ * 业务数据 API（V2.1 阶段 2：用户 → 剑网三账号 → 角色 三层结构 + 同账号互斥）。
  *
  * 安全与业务规则（均在服务端强制校验，不能只靠前端隐藏）：
  *  - 所有路由先经 server.mjs 的 requireAuth，未登录返回 401；
- *  - 身份只能由本人创建 / 管理，管理员可治理任意身份；
- *  - 核心规则：同一场次中同一个身份只能出现一次（即使选不同心法也不行）→ 对应剑三「同账号不同心法不能同时组队」；
- *  - 席位只能绑定「身份 + 该身份拥有的一个心法」；报名只能使用自己名下的身份；
- *  - 组队模式与队伍人数按 server/teamModes.mjs 校验，席位数量必须等于实际队伍人数（动态 2~25 人）；
- *  - 创建人负责编辑 / 取消 / 删除 / 锁定自己的场次；管理员（admin / super_admin）可强制调整任意场次，
- *    非创建人的管理员操作会在场次上标记「管理员调整」并记入审计日志；
- *  - 报名者本人可调整心法或取消报名（未锁定时）。
+ *  - 剑网三账号 / 角色只能由本人创建与管理，管理员可查看并治理任意用户的账号与角色；
+ *  - 席位绑定「角色」，角色的心法默认为一角色一心法；席位保存当时的心法快照（skill_id），
+ *    之后角色改心法不会改写历史场次显示；
+ *  - 同队互斥：同一场约战内同一个剑网三账号只能出现一次（账号下多个角色也不行）→ 409 MUTEX_CONFLICT；
+ *  - 同时间段互斥：同一日期且时间段有交集（严格 start < 对方结束 && end > 对方开始，首尾相接不算冲突）时，
+ *    同一个剑网三账号下任何角色都不能同时排入两场进行中的约战 → 409 MUTEX_CONFLICT；
+ *  - 报名只能使用自己名下未归档的角色；
+ *  - 创建人负责编辑 / 取消 / 删除 / 锁定自己的场次；管理员（admin / super_admin）可强制调整任意场次；
+ *    管理员调整排班同样受互斥规则限制，确需强制覆盖时必须显式传 force:true（前端二次确认后提交），
+ *    服务端校验管理员身份、放行并写入 admin_force_override 审计日志；
+ *  - 管理员强制调整他人场次时不能更换原创建角色，场次会标注「管理员调整」。
  */
 import { query, transaction } from '../db/database.mjs'
 import { requireRole } from '../auth/session.mjs'
@@ -17,6 +21,12 @@ import { writeAuditLog } from '../audit/auditLog.mjs'
 import { HttpError, sendJson } from '../http.mjs'
 import { DEFAULT_TEAM_MODE_KEY, clampTeamSize, findTeamMode, getSeatLabel, getTeamModeOrDefault } from '../teamModes.mjs'
 import { SKILL_ROLE_TAGS } from '../skillCatalog.mjs'
+
+const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
+/** 区服名规范：2~12 位中文 / 字母 / 数字 / 间隔号，不允许填「电信区 / 双线区」这类大区 */
+const SERVER_NAME_PATTERN = /^[\u4e00-\u9fa5A-Za-z0-9·]{2,12}$/
+const SERVER_REGION_PATTERN = /^(电信|双线|网通|移动|点卡|月卡|大区)/
+const MUTEX_CONFLICT_CODE = 'MUTEX_CONFLICT'
 
 function nowIso() {
   return new Date().toISOString()
@@ -35,7 +45,7 @@ function normalizeSession(row, seats) {
     note: row.note,
     creator_name: row.creator_name,
     creator_user_id: row.creator_user_id == null ? null : Number(row.creator_user_id),
-    creator_identity_id: row.creator_identity_id == null ? null : Number(row.creator_identity_id),
+    creator_character_id: row.creator_character_id == null ? null : Number(row.creator_character_id),
     status: row.status,
     // 组队模式与动态队伍人数（V2 阶段 3；历史场次默认 33PVP / 3 人）
     mode: row.mode || DEFAULT_TEAM_MODE_KEY,
@@ -47,7 +57,7 @@ function normalizeSession(row, seats) {
     seats: seats.map((seat) => ({
       id: Number(seat.id),
       seat_index: Number(seat.seat_index),
-      identity_id: seat.identity_id == null ? null : Number(seat.identity_id),
+      character_id: seat.character_id == null ? null : Number(seat.character_id),
       skill_id: seat.skill_id == null ? null : Number(seat.skill_id),
       is_locked: bool(seat.is_locked),
       signed_up_by: seat.signed_up_by,
@@ -58,16 +68,22 @@ function normalizeSession(row, seats) {
 
 /** 一次性返回全站业务数据：前端轮询只需 1 个请求 */
 export async function handleBootstrap(req, res) {
-  const [sessionRows, seatRows, identityRows, identitySkillRows, skillRows] = await Promise.all([
+  const [sessionRows, seatRows, accountRows, characterRows, skillRows] = await Promise.all([
     query('SELECT * FROM sessions ORDER BY play_date, start_time, id'),
     query('SELECT * FROM session_seats ORDER BY session_id, seat_index'),
     query(
-      `SELECT gi.*, u.username AS owner_username
-       FROM game_identities gi
-       JOIN users u ON u.id = gi.user_id
-       ORDER BY gi.id`,
+      `SELECT a.*, u.username AS owner_username
+       FROM jx3_accounts a
+       JOIN users u ON u.id = a.user_id
+       ORDER BY a.id`,
     ),
-    query('SELECT identity_id, skill_id FROM identity_skills ORDER BY identity_id, skill_id'),
+    query(
+      `SELECT c.*, a.name AS account_name, u.username AS owner_username
+       FROM characters c
+       JOIN jx3_accounts a ON a.id = c.jx3_account_id
+       JOIN users u ON u.id = c.user_id
+       ORDER BY c.id`,
+    ),
     query('SELECT id, name, icon_text, color, category, sect, role_tag, description FROM skills ORDER BY id'),
   ])
   const seatsBySession = new Map()
@@ -78,192 +94,310 @@ export async function handleBootstrap(req, res) {
   }
   sendJson(res, 200, {
     sessions: sessionRows.map((row) => normalizeSession(row, seatsBySession.get(Number(row.id)) || [])),
-    identities: identityRows.map((row) => ({
+    accounts: accountRows.map((row) => ({
       id: Number(row.id),
       user_id: Number(row.user_id),
       owner_username: row.owner_username,
-      nickname: row.nickname,
-      game_account: row.game_account,
-      server_name: row.server_name,
-      avatar_color: row.avatar_color,
-      is_archived: bool(row.is_archived),
+      name: row.name,
+      note: row.note ?? null,
     })),
-    identitySkills: identitySkillRows.map((row) => ({
-      identity_id: Number(row.identity_id),
+    characters: characterRows.map((row) => ({
+      id: Number(row.id),
+      jx3_account_id: Number(row.jx3_account_id),
+      user_id: Number(row.user_id),
+      owner_username: row.owner_username,
+      account_name: row.account_name,
+      nickname: row.nickname,
+      server_name: row.server_name ?? null,
       skill_id: Number(row.skill_id),
+      avatar_color: row.avatar_color || '#2563EB',
+      is_archived: bool(row.is_archived),
     })),
     skills: skillRows.map((row) => ({ ...row, id: Number(row.id) })),
   })
 }
 
-/* ------------------------------ 游戏身份 ------------------------------ */
+/* ------------------------------ 剑网三账号 ------------------------------ */
 
-const HEX_COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/
-
-function validateIdentityInput(body) {
-  const nickname = String(body.nickname || '').trim()
-  const gameAccount = String(body.gameAccount || '').trim()
-  const serverName = String(body.serverName || '').trim()
-  const avatarColor = String(body.avatarColor || '').trim()
-  const skillIds = Array.isArray(body.skillIds)
-    ? Array.from(new Set(body.skillIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0)))
-    : []
-
-  if (!nickname) throw new HttpError(400, '请填写身份昵称 / 角色名')
-  if (nickname.length > 20) throw new HttpError(400, '身份昵称最多 20 个字')
-  if (avatarColor && !HEX_COLOR_PATTERN.test(avatarColor)) throw new HttpError(400, '头像底色格式不正确')
-  if (skillIds.length === 0) throw new HttpError(400, '请至少选择一个该身份拥有的心法')
-  return {
-    nickname,
-    gameAccount: gameAccount || null,
-    serverName: serverName || null,
-    avatarColor: avatarColor ? avatarColor.toUpperCase() : '#2563EB',
-    skillIds,
-  }
+function validateAccountInput(body) {
+  const name = String(body.name || '').trim()
+  const note = String(body.note || '').trim()
+  if (!name) throw new HttpError(400, '请填写剑网三账号名称 / 备注名')
+  if (Array.from(name).length > 30) throw new HttpError(400, '剑网三账号名称最多 30 个字')
+  if (Array.from(note).length > 100) throw new HttpError(400, '账号备注最多 100 个字')
+  return { name, note: note || null }
 }
 
-async function assertSkillsExist(skillIds) {
-  for (const skillId of skillIds) {
-    const rows = await query('SELECT id FROM skills WHERE id = ?', [skillId])
-    if (!rows.length) throw new HttpError(400, '所选心法不存在，请刷新后重试')
-  }
-}
-
-async function findIdentityOrThrow(identityId) {
-  const rows = await query('SELECT * FROM game_identities WHERE id = ?', [identityId])
-  if (!rows.length) throw new HttpError(404, '身份不存在')
+async function findAccountOrThrow(accountId) {
+  const rows = await query('SELECT * FROM jx3_accounts WHERE id = ?', [accountId])
+  if (!rows.length) throw new HttpError(404, '剑网三账号不存在')
   return rows[0]
 }
 
-/** 身份归属校验：本人或管理员 */
-function assertIdentityOwnerOrAdmin(identity, user) {
-  if (Number(identity.user_id) !== user.id) {
+/** 账号归属校验：本人或管理员 */
+function assertAccountOwnerOrAdmin(account, user) {
+  if (Number(account.user_id) !== user.id) {
     requireRole(user, 'admin', 'super_admin')
   }
 }
 
-async function replaceIdentitySkills(run, identityId, skillIds) {
-  await run('DELETE FROM identity_skills WHERE identity_id = ?', [identityId])
-  for (const skillId of skillIds) {
-    await run('INSERT INTO identity_skills (identity_id, skill_id) VALUES (?, ?)', [identityId, skillId])
-  }
-}
-
-/** POST /api/identities：创建自己的游戏身份（含拥有的心法） */
-export async function handleCreateIdentity(req, res, body) {
+/** POST /api/jx3-accounts：创建自己的剑网三账号（仅作内部逻辑分组与同账号互斥，不需要与真实账号一致） */
+export async function handleCreateAccount(req, res, body) {
   const user = req.authUser
-  const input = validateIdentityInput(body)
-  await assertSkillsExist(input.skillIds)
-  const sameName = await query('SELECT id FROM game_identities WHERE user_id = ? AND nickname = ?', [user.id, input.nickname])
-  if (sameName.length) throw new HttpError(409, `你已经有一个名为「${input.nickname}」的身份了，换个名字吧`)
-
+  const input = validateAccountInput(body)
+  const duplicate = await query('SELECT id FROM jx3_accounts WHERE user_id = ? AND name = ?', [user.id, input.name])
+  if (duplicate.length) throw new HttpError(409, `你已经有一个名为「${input.name}」的剑网三账号了，换个名称吧`)
   const now = nowIso()
-  const createdId = await transaction(async (run) => {
-    const inserted = await run(
-      `INSERT INTO game_identities (user_id, nickname, game_account, server_name, avatar_color, is_archived, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 0, ?, ?) RETURNING id`,
-      [user.id, input.nickname, input.gameAccount, input.serverName, input.avatarColor, now, now],
-    )
-    const id = Number(inserted[0].id)
-    await replaceIdentitySkills(run, id, input.skillIds)
-    return id
-  })
-  await writeAuditLog({
-    actorId: user.id,
-    actorName: user.username,
-    action: 'create_identity',
-    targetType: 'identity',
-    targetId: createdId,
-    detail: `创建游戏身份「${input.nickname}」`,
-  })
-  sendJson(res, 201, { id: createdId })
-}
-
-/** PUT /api/identities/:id：本人或管理员编辑身份与心法绑定 */
-export async function handleUpdateIdentity(req, res, body, identityId) {
-  const user = req.authUser
-  const identity = await findIdentityOrThrow(identityId)
-  assertIdentityOwnerOrAdmin(identity, user)
-  const input = validateIdentityInput(body)
-  await assertSkillsExist(input.skillIds)
-  const sameName = await query(
-    'SELECT id FROM game_identities WHERE user_id = ? AND nickname = ? AND id <> ?',
-    [identity.user_id, input.nickname, identityId],
+  const created = await query(
+    `INSERT INTO jx3_accounts (user_id, name, note, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?) RETURNING id`,
+    [user.id, input.name, input.note, now, now],
   )
-  if (sameName.length) throw new HttpError(409, `该账号下已有名为「${input.nickname}」的身份，换个名字吧`)
-
-  const now = nowIso()
-  await transaction(async (run) => {
-    await run(
-      `UPDATE game_identities
-       SET nickname = ?, game_account = ?, server_name = ?, avatar_color = ?, updated_at = ?
-       WHERE id = ?`,
-      [input.nickname, input.gameAccount, input.serverName, input.avatarColor, now, identityId],
-    )
-    await replaceIdentitySkills(run, identityId, input.skillIds)
-  })
-  // 管理员治理他人身份时单独记为管理员动作，方便审计日志区分
-  const adminOnOther = Number(identity.user_id) !== user.id && isAdminUser(user)
+  const accountId = Number(created[0].id)
   await writeAuditLog({
     actorId: user.id,
     actorName: user.username,
-    action: adminOnOther ? 'admin_update_identity' : 'update_identity',
-    targetType: 'identity',
-    targetId: identityId,
+    action: 'create_account',
+    targetType: 'account',
+    targetId: accountId,
+    detail: `创建剑网三账号「${input.name}」`,
+  })
+  sendJson(res, 201, { id: accountId })
+}
+
+/** PUT /api/jx3-accounts/:id：本人或管理员重命名 / 修改备注（不改变所属用户与历史引用） */
+export async function handleUpdateAccount(req, res, body, accountId) {
+  const user = req.authUser
+  const account = await findAccountOrThrow(accountId)
+  assertAccountOwnerOrAdmin(account, user)
+  const input = validateAccountInput(body)
+  const duplicate = await query('SELECT id FROM jx3_accounts WHERE user_id = ? AND name = ? AND id <> ?', [
+    account.user_id,
+    input.name,
+    accountId,
+  ])
+  if (duplicate.length) throw new HttpError(409, `该用户下已有名为「${input.name}」的剑网三账号，换个名称吧`)
+  await query('UPDATE jx3_accounts SET name = ?, note = ?, updated_at = ? WHERE id = ?', [
+    input.name,
+    input.note,
+    nowIso(),
+    accountId,
+  ])
+  const adminOnOther = Number(account.user_id) !== user.id && isAdminUser(user)
+  await writeAuditLog({
+    actorId: user.id,
+    actorName: user.username,
+    action: adminOnOther ? 'admin_update_account' : 'update_account',
+    targetType: 'account',
+    targetId: accountId,
     detail: adminOnOther
-      ? `管理员编辑账号 #${identity.user_id} 的身份「${input.nickname}」（原昵称「${identity.nickname}」）`
-      : `编辑游戏身份「${input.nickname}」`,
+      ? `管理员重命名用户 #${account.user_id} 的剑网三账号「${account.name}」为「${input.name}」`
+      : `重命名剑网三账号「${account.name}」为「${input.name}」`,
   })
   sendJson(res, 200, { ok: true })
 }
 
-/** DELETE /api/identities/:id：未被历史场次引用才允许删除；被引用时提示改用归档 */
-export async function handleDeleteIdentity(req, res, _body, identityId) {
+/**
+ * DELETE /api/jx3-accounts/:id：本人或管理员删除账号。
+ * 删除保护：账号下存在被历史场次引用的角色时禁止直接删除（409），需改用角色归档；
+ * 账号内角色都未被引用时，连同其角色一并删除。
+ */
+export async function handleDeleteAccount(req, res, _body, accountId) {
   const actor = req.authUser
-  const identity = await findIdentityOrThrow(identityId)
-  assertIdentityOwnerOrAdmin(identity, actor)
+  const account = await findAccountOrThrow(accountId)
+  assertAccountOwnerOrAdmin(account, actor)
+  const chars = await query('SELECT id, nickname FROM characters WHERE jx3_account_id = ?', [accountId])
+  let referenced = 0
+  for (const char of chars) {
+    const seatRefs = await query('SELECT COUNT(*) AS n FROM session_seats WHERE character_id = ?', [char.id])
+    const creatorRefs = await query('SELECT COUNT(*) AS n FROM sessions WHERE creator_character_id = ?', [char.id])
+    referenced += Number(seatRefs[0]?.n || 0) + Number(creatorRefs[0]?.n || 0)
+  }
+  if (referenced > 0) {
+    throw new HttpError(
+      409,
+      `剑网三账号「${account.name}」下有角色已被 ${referenced} 条历史场次记录引用，不能直接删除；请先归档相关角色或保留账号`,
+    )
+  }
+  await query('DELETE FROM jx3_accounts WHERE id = ?', [accountId])
+  const adminOnOther = Number(account.user_id) !== actor.id && isAdminUser(actor)
+  await writeAuditLog({
+    actorId: actor.id,
+    actorName: actor.username,
+    action: adminOnOther ? 'admin_delete_account' : 'delete_account',
+    targetType: 'account',
+    targetId: accountId,
+    detail: adminOnOther
+      ? `管理员删除用户 #${account.user_id} 的剑网三账号「${account.name}」（含 ${chars.length} 个未引用角色）`
+      : `删除剑网三账号「${account.name}」（含 ${chars.length} 个未引用角色）`,
+  })
+  sendJson(res, 200, { ok: true })
+}
 
-  const seatRefs = await query('SELECT COUNT(*) AS n FROM session_seats WHERE identity_id = ?', [identityId])
-  const creatorRefs = await query('SELECT COUNT(*) AS n FROM sessions WHERE creator_identity_id = ?', [identityId])
+/* ------------------------------ 角色 ------------------------------ */
+
+function normalizeServerName(raw) {
+  const serverName = String(raw || '').trim()
+  if (!serverName) throw new HttpError(400, '请填写区服名（例如：梦江南、唯我独尊、飞龙在天）')
+  if (SERVER_REGION_PATTERN.test(serverName) || !SERVER_NAME_PATTERN.test(serverName)) {
+    throw new HttpError(400, '区服请填写具体区服名（例如 梦江南、唯我独尊、飞龙在天），不要填「电信区 / 双线区」等大区或带空格的名字')
+  }
+  return serverName
+}
+
+async function validateCharacterInput(body) {
+  const nickname = String(body.nickname || '').trim()
+  const serverName = normalizeServerName(body.serverName)
+  const skillId = Number(body.skillId)
+  const avatarColor = String(body.avatarColor || '').trim() || '#2563EB'
+  if (!nickname) throw new HttpError(400, '请填写角色昵称')
+  if (Array.from(nickname).length > 24) throw new HttpError(400, '角色昵称最多 24 个字')
+  if (!HEX_COLOR_PATTERN.test(avatarColor)) throw new HttpError(400, '头像底色格式不正确')
+  if (!Number.isInteger(skillId) || skillId <= 0) throw new HttpError(400, '请为该角色选择 1 个心法')
+  const skillRows = await query('SELECT id, name FROM skills WHERE id = ?', [skillId])
+  if (!skillRows.length) throw new HttpError(400, '所选心法不存在，请刷新后重试')
+  return { nickname, serverName, skillId, avatarColor: avatarColor.toUpperCase(), skillName: skillRows[0].name }
+}
+
+async function findCharacterOrThrow(characterId) {
+  const rows = await query('SELECT * FROM characters WHERE id = ?', [characterId])
+  if (!rows.length) throw new HttpError(404, '角色不存在')
+  return rows[0]
+}
+
+/** 角色归属校验：本人或管理员 */
+function assertCharacterOwnerOrAdmin(character, user) {
+  if (Number(character.user_id) !== user.id) {
+    requireRole(user, 'admin', 'super_admin')
+  }
+}
+
+/** POST /api/characters：在指定剑网三账号下创建角色（角色昵称 + 区服 + 单个心法） */
+export async function handleCreateCharacter(req, res, body) {
+  const user = req.authUser
+  const accountId = Number(body.jx3AccountId)
+  if (!Number.isInteger(accountId) || accountId <= 0) throw new HttpError(400, '请选择该角色所属的剑网三账号')
+  const account = await findAccountOrThrow(accountId)
+  if (Number(account.user_id) !== user.id) throw new HttpError(403, '只能在你自己名下的剑网三账号里创建角色')
+  const input = await validateCharacterInput(body)
+  const duplicate = await query('SELECT id FROM characters WHERE jx3_account_id = ? AND nickname = ?', [
+    accountId,
+    input.nickname,
+  ])
+  if (duplicate.length) throw new HttpError(409, `该剑网三账号下已有名为「${input.nickname}」的角色，换个角色昵称吧`)
+  const now = nowIso()
+  const created = await query(
+    `INSERT INTO characters
+       (jx3_account_id, user_id, nickname, server_name, skill_id, avatar_color, is_archived, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id`,
+    [accountId, user.id, input.nickname, input.serverName, input.skillId, input.avatarColor, now, now],
+  )
+  const characterId = Number(created[0].id)
+  await writeAuditLog({
+    actorId: user.id,
+    actorName: user.username,
+    action: 'create_character',
+    targetType: 'character',
+    targetId: characterId,
+    detail: `在账号「${account.name}」下创建角色「${input.nickname}」（${input.serverName} · ${input.skillName}）`,
+  })
+  sendJson(res, 201, { id: characterId })
+}
+
+/**
+ * PUT /api/characters/:id：本人或管理员编辑角色（昵称 / 区服 / 心法 / 头像底色）。
+ * 所属剑网三账号不可变更（避免历史席位的账号归属被改写）；修改心法只影响之后的新排班，
+ * 历史席位保留当时的席位心法快照（session_seats.skill_id）。
+ */
+export async function handleUpdateCharacter(req, res, body, characterId) {
+  const user = req.authUser
+  const character = await findCharacterOrThrow(characterId)
+  assertCharacterOwnerOrAdmin(character, user)
+  const input = await validateCharacterInput(body)
+  const duplicate = await query('SELECT id FROM characters WHERE jx3_account_id = ? AND nickname = ? AND id <> ?', [
+    character.jx3_account_id,
+    input.nickname,
+    characterId,
+  ])
+  if (duplicate.length) throw new HttpError(409, `该剑网三账号下已有名为「${input.nickname}」的角色，换个角色昵称吧`)
+  const previousSkillRows = await query('SELECT name FROM skills WHERE id = ?', [character.skill_id])
+  const previousSkillName = previousSkillRows[0]?.name ?? '未知心法'
+  await query(
+    `UPDATE characters
+     SET nickname = ?, server_name = ?, skill_id = ?, avatar_color = ?, updated_at = ?
+     WHERE id = ?`,
+    [input.nickname, input.serverName, input.skillId, input.avatarColor, nowIso(), characterId],
+  )
+  const adminOnOther = Number(character.user_id) !== user.id && isAdminUser(user)
+  const skillChanged = Number(character.skill_id) !== input.skillId
+  const skillNote = skillChanged
+    ? `；心法由「${previousSkillName}」改为「${input.skillName}」，历史场次保留当时的心法快照`
+    : ''
+  await writeAuditLog({
+    actorId: user.id,
+    actorName: user.username,
+    action: adminOnOther ? 'admin_update_character' : 'update_character',
+    targetType: 'character',
+    targetId: characterId,
+    detail: adminOnOther
+      ? `管理员编辑用户 #${character.user_id} 的角色「${input.nickname}」（原昵称「${character.nickname}」，区服 ${input.serverName}）${skillNote}`
+      : `编辑角色「${input.nickname}」（${input.serverName}）${skillNote}`,
+  })
+  sendJson(res, 200, { ok: true })
+}
+
+/** PATCH /api/characters/:id/archive：归档 / 取消归档（归档后不可再被排班或报名，历史记录保留） */
+export async function handleArchiveCharacter(req, res, body, characterId) {
+  const actor = req.authUser
+  const character = await findCharacterOrThrow(characterId)
+  assertCharacterOwnerOrAdmin(character, actor)
+  const archived = body.archived ? 1 : 0
+  await query('UPDATE characters SET is_archived = ?, updated_at = ? WHERE id = ?', [archived, nowIso(), characterId])
+  const adminOnOther = Number(character.user_id) !== actor.id && isAdminUser(actor)
+  await writeAuditLog({
+    actorId: actor.id,
+    actorName: actor.username,
+    action: adminOnOther
+      ? archived
+        ? 'admin_archive_character'
+        : 'admin_unarchive_character'
+      : archived
+        ? 'archive_character'
+        : 'unarchive_character',
+    targetType: 'character',
+    targetId: characterId,
+    detail: adminOnOther
+      ? `管理员${archived ? '归档' : '取消归档'}用户 #${character.user_id} 的角色「${character.nickname}」`
+      : `${archived ? '归档' : '取消归档'}角色「${character.nickname}」`,
+  })
+  sendJson(res, 200, { ok: true })
+}
+
+/** DELETE /api/characters/:id：未被历史场次引用才允许删除；被引用时提示改用归档 */
+export async function handleDeleteCharacter(req, res, _body, characterId) {
+  const actor = req.authUser
+  const character = await findCharacterOrThrow(characterId)
+  assertCharacterOwnerOrAdmin(character, actor)
+  const seatRefs = await query('SELECT COUNT(*) AS n FROM session_seats WHERE character_id = ?', [characterId])
+  const creatorRefs = await query('SELECT COUNT(*) AS n FROM sessions WHERE creator_character_id = ?', [characterId])
   const referenced = Number(seatRefs[0]?.n || 0) + Number(creatorRefs[0]?.n || 0)
   if (referenced > 0) {
     throw new HttpError(
       409,
-      `身份「${identity.nickname}」已被 ${referenced} 条历史场次记录引用，不能直接删除；请改用「归档」保留历史排班`,
+      `角色「${character.nickname}」已被 ${referenced} 条历史场次记录引用，不能直接删除；请改用「归档」保留历史排班`,
     )
   }
-  await query('DELETE FROM game_identities WHERE id = ?', [identityId])
-  const adminOnOther = Number(identity.user_id) !== actor.id && isAdminUser(actor)
+  await query('DELETE FROM characters WHERE id = ?', [characterId])
+  const adminOnOther = Number(character.user_id) !== actor.id && isAdminUser(actor)
   await writeAuditLog({
     actorId: actor.id,
     actorName: actor.username,
-    action: adminOnOther ? 'admin_delete_identity' : 'delete_identity',
-    targetType: 'identity',
-    targetId: identityId,
+    action: adminOnOther ? 'admin_delete_character' : 'delete_character',
+    targetType: 'character',
+    targetId: characterId,
     detail: adminOnOther
-      ? `管理员删除账号 #${identity.user_id} 的身份「${identity.nickname}」`
-      : `删除游戏身份「${identity.nickname}」`,
-  })
-  sendJson(res, 200, { ok: true })
-}
-
-/** PATCH /api/identities/:id/archive：归档 / 取消归档（归档后不可再被排班或报名，历史记录保留） */
-export async function handleArchiveIdentity(req, res, body, identityId) {
-  const actor = req.authUser
-  const identity = await findIdentityOrThrow(identityId)
-  assertIdentityOwnerOrAdmin(identity, actor)
-  const archived = body.archived ? 1 : 0
-  await query('UPDATE game_identities SET is_archived = ?, updated_at = ? WHERE id = ?', [archived, nowIso(), identityId])
-  const adminOnOther = Number(identity.user_id) !== actor.id && isAdminUser(actor)
-  await writeAuditLog({
-    actorId: actor.id,
-    actorName: actor.username,
-    action: adminOnOther ? 'admin_archive_identity' : 'archive_identity',
-    targetType: 'identity',
-    targetId: identityId,
-    detail: adminOnOther
-      ? `管理员${archived ? '归档' : '取消归档'}账号 #${identity.user_id} 的身份「${identity.nickname}」`
-      : `${archived ? '归档' : '取消归档'}游戏身份「${identity.nickname}」`,
+      ? `管理员删除用户 #${character.user_id} 的角色「${character.nickname}」`
+      : `删除角色「${character.nickname}」`,
   })
   sendJson(res, 200, { ok: true })
 }
@@ -299,43 +433,43 @@ function isAdminOverride(session, user) {
   return isAdminUser(user) && !isSessionCreator(session, user)
 }
 
-/** 校验身份是否拥有该心法（席位只能绑定「身份 + 该身份下的一个心法」） */
-async function assertIdentityOwnsSkill(identityId, skillId) {
-  const rows = await query('SELECT 1 AS ok FROM identity_skills WHERE identity_id = ? AND skill_id = ?', [identityId, skillId])
-  if (!rows.length) throw new HttpError(400, '所选心法不在该身份拥有的心法里，请重新选择')
-}
-
 /**
- * 校验同一身份在同一时间段没有其他进行中约战（含跨场次时间重叠）。
- * 对应剑三「同一账号 / 身份同一时间只能在一个队伍里」。
+ * 同时间段互斥：同一个剑网三账号在「同一日期且时间段有交集」的其他进行中场次里已经上阵时返回冲突场次。
+ * 首尾相接不算冲突（start < 对方结束 && end > 对方开始）。
  */
-async function assertNoIdentityConflict(identity, playDate, startTime, endTime, excludeSessionId = null) {
+async function findAccountOverlapConflict(character, playDate, startTime, endTime, excludeSessionId = null) {
   const rows = await query(
     `SELECT s.id, s.play_date, s.start_time, s.end_time
      FROM session_seats ss
      JOIN sessions s ON s.id = ss.session_id
-     WHERE ss.identity_id = ? AND s.status = 'active' AND s.play_date = ? AND s.id <> ?
-       AND s.start_time < ? AND s.end_time > ?`,
-    [identity.id, playDate, excludeSessionId ?? -1, endTime, startTime],
+     JOIN characters c ON c.id = ss.character_id
+     WHERE c.jx3_account_id = ? AND s.status = 'active' AND s.play_date = ? AND s.id <> ?
+       AND s.start_time < ? AND s.end_time > ?
+     ORDER BY s.start_time LIMIT 1`,
+    [character.jx3_account_id, playDate, excludeSessionId ?? -1, endTime, startTime],
   )
-  if (rows.length) {
-    const conflict = rows[0]
-    throw new HttpError(
-      409,
-      `身份「${identity.nickname}」在 ${String(conflict.play_date).slice(0, 10)} ${conflict.start_time}-${conflict.end_time} 已有其他约战安排，同一身份同一时间不能重复上阵`,
-    )
-  }
+  return rows[0] ?? null
+}
+
+function describeOverlapConflict(character, conflict) {
+  return `角色「${character.nickname}」所属的剑网三账号在 ${String(conflict.play_date).slice(0, 10)} ${conflict.start_time}-${conflict.end_time} 已有其他约战安排；同一时间段同一账号只能参与一个场次`
 }
 
 /**
- * 校验场次输入（V2 阶段 3：组队模式 + 动态队伍人数）：
- *  - 日期时间合法；
- *  - 组队模式必须是 server/teamModes.mjs 中定义的模式，实际队伍人数在允许范围内（2 人模式固定 2 人）；
- *  - 席位数量必须等于实际队伍人数（队员一 … 队员N），每席必须是「身份 + 该身份的心法」或同时为空；
- *  - 同一场次内同一身份只能出现一次（即使选不同心法也不行）；
- *  - 创建身份必须属于当前账号（编辑时允许保留原创建身份，管理员调整他人场次时保留原创建身份）。
+ * 校验场次输入（V2.1 阶段 2：席位绑定角色 + 同账号互斥）：
+ *  - 日期时间、组队模式、动态人数与席位数量校验（同 V2 阶段 3）；
+ *  - 每席绑定 1 个角色（characterId），或留空；角色需存在且未归档（编辑时保留原席位上的已归档角色）；
+ *  - 同队互斥：同一场约战内同一个剑网三账号只能出现一次；
+ *  - 同时间段互斥：同一日期且时段有交集的其它进行中场次里不能出现同账号角色；
+ *  - 互斥冲突统一返回 409 + code=MUTEX_CONFLICT；只有管理员显式 force=true 时放行并记录冲突说明；
+ *  - 创建角色必须属于当前账号（编辑时允许保留原创建角色，管理员调整他人场次时保留原创建角色）。
  */
-async function validateSessionInput(body, user, existingSession = null) {
+async function validateSessionInput(body, user, existingSession = null, options = {}) {
+  const forceRequested = Boolean(body.force)
+  const isAdmin = isAdminUser(user)
+  if (forceRequested && !isAdmin) throw new HttpError(403, '只有管理员可以强制覆盖互斥限制')
+  const force = forceRequested && isAdmin
+
   const playDate = String(body.playDate || '').slice(0, 10)
   const startTime = String(body.startTime || '')
   const endTime = String(body.endTime || '')
@@ -346,7 +480,7 @@ async function validateSessionInput(body, user, existingSession = null) {
     throw new HttpError(400, '请填写正确的开始与结束时间')
   }
 
-  // 组队模式：旧客户端未传 mode 时按默认 33PVP 处理（兼容 V1 / V2 阶段 2 数据）
+  // 组队模式：旧客户端未传 mode 时按默认 33PVP 处理
   const modeKey = body.mode == null || body.mode === '' ? DEFAULT_TEAM_MODE_KEY : String(body.mode).trim()
   const modeInfo = findTeamMode(modeKey)
   if (!modeInfo) throw new HttpError(400, '请选择正确的组队模式')
@@ -359,44 +493,103 @@ async function validateSessionInput(body, user, existingSession = null) {
     throw new HttpError(400, `${modeInfo.name}（${teamSize} 人）需要填写 ${teamSize} 个席位，请刷新后重试`)
   }
 
-  const seenIdentityIds = new Set()
+  // 编辑场次时先取出现有席位：用于保留「同一角色未变」席位的心法与报名者快照
+  const existingSeatsByIndex = new Map()
+  const existingCharacters = new Map()
+  if (existingSession) {
+    const existingRows = await query('SELECT * FROM session_seats WHERE session_id = ?', [existingSession.id])
+    for (const row of existingRows) existingSeatsByIndex.set(Number(row.seat_index), row)
+    for (const row of existingRows) {
+      if (row.character_id != null && !existingCharacters.has(Number(row.character_id))) {
+        const charRows = await query('SELECT * FROM characters WHERE id = ?', [row.character_id])
+        if (charRows[0]) existingCharacters.set(Number(row.character_id), charRows[0])
+      }
+    }
+  }
+
+  const conflicts = []
+  const seenAccounts = new Map()
   const seats = []
   for (let index = 0; index < rawSeats.length; index += 1) {
     const raw = rawSeats[index] || {}
-    const identityId = raw.identityId == null ? null : Number(raw.identityId)
-    const skillId = raw.skillId == null ? null : Number(raw.skillId)
     const label = getSeatLabel(index + 1)
-    if ((identityId == null) !== (skillId == null)) {
-      throw new HttpError(400, `${label}：请同时选择身份与心法，或一起留空`)
-    }
-    if (identityId != null) {
-      const identity = await findIdentityOrThrow(identityId)
-      if (bool(identity.is_archived)) throw new HttpError(400, `身份「${identity.nickname}」已归档，不能再安排上阵`)
-      if (seenIdentityIds.has(identityId)) {
-        throw new HttpError(409, `同一身份不能在同一场约战中出现多次（同一账号下不同心法也不能同时组队）：「${identity.nickname}」重复了`)
+    const characterId =
+      raw.characterId == null || raw.characterId === '' ? null : Number(raw.characterId)
+    const oldSeat = existingSeatsByIndex.get(index + 1)
+    const isUnchangedSeat =
+      oldSeat != null && characterId != null && Number(oldSeat.character_id) === characterId
+    let character = null
+    let skillId = null
+    if (characterId != null) {
+      if (!Number.isInteger(characterId) || characterId <= 0) throw new HttpError(400, `${label}：所选角色无效，请重新选择`)
+      // 编辑时保留原席位上的角色（可能已归档），否则都要求未归档
+      character = isUnchangedSeat
+        ? existingCharacters.get(characterId) || (await findCharacterOrThrow(characterId))
+        : await findCharacterOrThrow(characterId)
+      if (bool(character.is_archived) && !isUnchangedSeat) {
+        throw new HttpError(400, `角色「${character.nickname}」已归档，不能再安排上阵`)
       }
-      await assertIdentityOwnsSkill(identityId, skillId)
-      seenIdentityIds.add(identityId)
+      if (isUnchangedSeat && oldSeat.skill_id != null) {
+        // 席位未换角色：保留当时的心法快照（之后角色改心法不改写历史显示）
+        skillId = Number(oldSeat.skill_id)
+      } else {
+        skillId = Number(character.skill_id)
+      }
+      const previous = seenAccounts.get(Number(character.jx3_account_id))
+      if (previous) {
+        conflicts.push(
+          `同一剑网三账号不能在同一场约战中出现多次：「${previous.nickname}」与「${character.nickname}」属于同一账号`,
+        )
+      } else {
+        seenAccounts.set(Number(character.jx3_account_id), character)
+      }
     }
-    seats.push({ seatIndex: index + 1, identityId, skillId, label })
+    seats.push({ seatIndex: index + 1, characterId, character, skillId, label })
   }
 
-  let creatorIdentity = null
-  const rawCreatorIdentityId = body.creatorIdentityId == null ? null : Number(body.creatorIdentityId)
-  if (rawCreatorIdentityId != null) {
-    creatorIdentity = await findIdentityOrThrow(rawCreatorIdentityId)
-    const isExistingCreator = existingSession != null && Number(existingSession.creator_identity_id) === rawCreatorIdentityId
-    // 普通创建 / 切换创建身份时，只能选自己名下的身份；管理员调整他人场次时保留原创建身份（不要求归属自己）
-    if (!isExistingCreator && Number(creatorIdentity.user_id) !== user.id) {
-      throw new HttpError(403, '创建身份只能选择自己名下的身份')
+  // 同时间段互斥：同一账号不能在同时段的其他进行中场次里出现
+  const reportedAccountSessions = new Set()
+  for (const seat of seats) {
+    if (!seat.character) continue
+    const conflict = await findAccountOverlapConflict(
+      seat.character,
+      playDate,
+      startTime,
+      endTime,
+      existingSession?.id ?? null,
+    )
+    if (conflict) {
+      const key = `${seat.character.jx3_account_id}:${conflict.id}`
+      if (!reportedAccountSessions.has(key)) {
+        reportedAccountSessions.add(key)
+        conflicts.push(`${seat.label}：${describeOverlapConflict(seat.character, conflict)}`)
+      }
     }
-    if (bool(creatorIdentity.is_archived) && !isExistingCreator) {
-      throw new HttpError(400, '所选创建身份已归档，请选择其他身份')
+  }
+
+  if (conflicts.length > 0 && !force) {
+    throw new HttpError(409, conflicts[0], MUTEX_CONFLICT_CODE)
+  }
+
+  let creatorCharacter = null
+  const rawCreatorCharacterId = body.creatorCharacterId == null ? null : Number(body.creatorCharacterId)
+  if (rawCreatorCharacterId != null) {
+    creatorCharacter = await findCharacterOrThrow(rawCreatorCharacterId)
+    const isExistingCreator =
+      existingSession != null &&
+      existingSession.creator_character_id != null &&
+      Number(existingSession.creator_character_id) === rawCreatorCharacterId
+    // 普通创建 / 切换创建角色时，只能选自己名下的角色；管理员调整他人场次时保留原创建角色（不要求归属自己）
+    if (!isExistingCreator && Number(creatorCharacter.user_id) !== user.id) {
+      throw new HttpError(403, '创建角色只能选择自己名下的角色')
     }
-  } else if (existingSession?.creator_identity_id != null) {
-    creatorIdentity = await findIdentityOrThrow(Number(existingSession.creator_identity_id))
+    if (bool(creatorCharacter.is_archived) && !isExistingCreator) {
+      throw new HttpError(400, '所选创建角色已归档，请选择其他角色')
+    }
+  } else if (existingSession?.creator_character_id != null) {
+    creatorCharacter = await findCharacterOrThrow(Number(existingSession.creator_character_id))
   } else {
-    throw new HttpError(400, '请选择创建身份（可在「我的身份」中创建）')
+    throw new HttpError(400, '请选择创建角色（可在「我的账号/角色」中创建）')
   }
 
   return {
@@ -408,32 +601,43 @@ async function validateSessionInput(body, user, existingSession = null) {
     modeInfo,
     teamSize,
     seats,
-    creatorIdentity,
+    creatorCharacter,
+    conflicts,
+    forceApplied: force && conflicts.length > 0,
   }
+}
+
+/** 管理员强制覆盖互斥限制时单独写一条审计日志，便于审计日志里直接筛出 */
+async function writeForceOverrideAudit(user, sessionId, conflicts, playDate, startTime, endTime) {
+  await writeAuditLog({
+    actorId: user.id,
+    actorName: user.username,
+    action: 'admin_force_override',
+    targetType: 'session',
+    targetId: sessionId,
+    detail: `管理员强制覆盖互斥限制（场次 #${sessionId}，${playDate} ${startTime}-${endTime}）：${conflicts.join('；')}`,
+  })
 }
 
 /** POST /api/sessions：新建场次 + 按实际队伍人数生成席位（事务保证原子性） */
 export async function handleCreateSession(req, res, body) {
   const user = req.authUser
   const input = await validateSessionInput(body, user)
-  for (const seat of input.seats) {
-    if (seat.identityId == null) continue
-    const identity = await findIdentityOrThrow(seat.identityId)
-    await assertNoIdentityConflict(identity, input.playDate, input.startTime, input.endTime)
-  }
   const now = nowIso()
   const createdId = await transaction(async (run) => {
     const inserted = await run(
-      `INSERT INTO sessions (play_date, start_time, end_time, note, creator_name, creator_teammate_id, creator_user_id, creator_identity_id, status, mode, team_size, admin_adjusted, admin_adjusted_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 'active', ?, ?, 0, NULL, ?, ?) RETURNING id`,
+      `INSERT INTO sessions
+         (play_date, start_time, end_time, note, creator_name, creator_teammate_id, creator_user_id, creator_identity_id,
+          creator_character_id, status, mode, team_size, admin_adjusted, admin_adjusted_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, ?, 'active', ?, ?, 0, NULL, ?, ?) RETURNING id`,
       [
         input.playDate,
         input.startTime,
         input.endTime,
         input.note,
-        input.creatorIdentity.nickname,
-        user.id,
-        input.creatorIdentity.id,
+        input.creatorCharacter.nickname,
+        input.creatorCharacter.user_id,
+        input.creatorCharacter.id,
         input.mode,
         input.teamSize,
         now,
@@ -443,9 +647,11 @@ export async function handleCreateSession(req, res, body) {
     const sessionId = Number(inserted[0].id)
     for (const seat of input.seats) {
       await run(
-        `INSERT INTO session_seats (session_id, seat_index, teammate_id, identity_id, skill_id, is_locked, signed_up_by, signed_up_by_user_id, created_at, updated_at)
-         VALUES (?, ?, NULL, ?, ?, 0, NULL, NULL, ?, ?)`,
-        [sessionId, seat.seatIndex, seat.identityId, seat.skillId, now, now],
+        `INSERT INTO session_seats
+           (session_id, seat_index, teammate_id, identity_id, character_id, skill_id, is_locked,
+            signed_up_by, signed_up_by_user_id, created_at, updated_at)
+         VALUES (?, ?, NULL, NULL, ?, ?, 0, NULL, NULL, ?, ?)`,
+        [sessionId, seat.seatIndex, seat.characterId, seat.skillId, now, now],
       )
     }
     return sessionId
@@ -458,6 +664,9 @@ export async function handleCreateSession(req, res, body) {
     targetId: createdId,
     detail: `创建场次 #${createdId}（${input.playDate} ${input.startTime}-${input.endTime}，${input.modeInfo.name}，${input.teamSize} 人）`,
   })
+  if (input.forceApplied) {
+    await writeForceOverrideAudit(user, createdId, input.conflicts, input.playDate, input.startTime, input.endTime)
+  }
   sendJson(res, 201, { id: createdId })
 }
 
@@ -467,18 +676,13 @@ export async function handleUpdateSession(req, res, body, sessionId) {
   const session = await getSessionOrThrow(sessionId)
   assertCreatorOrAdmin(session, user)
   const input = await validateSessionInput(body, user, session)
-  // 管理员调整他人场次时不能顺手更换创建身份（避免把场次归属改到自己名下）
+  // 管理员调整他人场次时不能顺手更换创建角色（避免把场次归属改到自己名下）
   if (
     isAdminOverride(session, user) &&
-    session.creator_identity_id != null &&
-    Number(input.creatorIdentity.id) !== Number(session.creator_identity_id)
+    session.creator_character_id != null &&
+    Number(input.creatorCharacter.id) !== Number(session.creator_character_id)
   ) {
-    throw new HttpError(403, '管理员调整他人场次时需保留原创建身份，不能更换创建人')
-  }
-  for (const seat of input.seats) {
-    if (seat.identityId == null) continue
-    const identity = await findIdentityOrThrow(seat.identityId)
-    await assertNoIdentityConflict(identity, input.playDate, input.startTime, input.endTime, sessionId)
+    throw new HttpError(403, '管理员调整他人场次时需保留原创建角色，不能更换创建人')
   }
 
   const existing = await query('SELECT * FROM session_seats WHERE session_id = ?', [sessionId])
@@ -487,15 +691,15 @@ export async function handleUpdateSession(req, res, body, sessionId) {
   const adminOverride = isAdminOverride(session, user)
   const adminAdjusted = adminOverride ? 1 : bool(session.admin_adjusted) ? 1 : 0
   const adminAdjustedBy = adminOverride ? user.username : session.admin_adjusted_by
-  // 创建身份没变时保留原 creator_name 快照（兼容历史数据），变更时跟随新创建身份
-  const creatorChanged = Number(session.creator_identity_id) !== Number(input.creatorIdentity.id)
-  const creatorName = creatorChanged ? input.creatorIdentity.nickname : session.creator_name
+  // 创建角色没变时保留原 creator_name 快照（兼容历史数据），变更时跟随新创建角色
+  const creatorChanged = Number(session.creator_character_id) !== Number(input.creatorCharacter.id)
+  const creatorName = creatorChanged ? input.creatorCharacter.nickname : session.creator_name
 
   await transaction(async (run) => {
     await run(
       `UPDATE sessions
        SET play_date = ?, start_time = ?, end_time = ?, note = ?, mode = ?, team_size = ?,
-           creator_identity_id = ?, creator_name = ?, creator_user_id = ?,
+           creator_character_id = ?, creator_name = ?, creator_user_id = ?,
            admin_adjusted = ?, admin_adjusted_by = ?, updated_at = ?
        WHERE id = ?`,
       [
@@ -505,9 +709,9 @@ export async function handleUpdateSession(req, res, body, sessionId) {
         input.note,
         input.mode,
         input.teamSize,
-        input.creatorIdentity.id,
+        input.creatorCharacter.id,
         creatorName,
-        input.creatorIdentity.user_id,
+        input.creatorCharacter.user_id,
         adminAdjusted,
         adminAdjustedBy,
         now,
@@ -516,22 +720,25 @@ export async function handleUpdateSession(req, res, body, sessionId) {
     )
     for (const seat of input.seats) {
       const oldSeat = existingByIndex.get(seat.seatIndex)
-      // 身份未变（例如只改心法）时保留原报名者；换了身份则清空报名者标记
-      const keepSigner = seat.identityId != null && oldSeat && Number(oldSeat.identity_id) === seat.identityId
+      // 角色未变（例如只改备注）时保留原报名者；换了角色则清空报名者标记
+      const keepSigner = seat.characterId != null && oldSeat && Number(oldSeat.character_id) === seat.characterId
       const signerName = keepSigner ? oldSeat.signed_up_by : null
       const signerUserId = keepSigner ? oldSeat.signed_up_by_user_id : null
       if (oldSeat) {
         await run(
           `UPDATE session_seats
-           SET teammate_id = NULL, identity_id = ?, skill_id = ?, signed_up_by = ?, signed_up_by_user_id = ?, updated_at = ?
+           SET teammate_id = NULL, identity_id = NULL, character_id = ?, skill_id = ?,
+               signed_up_by = ?, signed_up_by_user_id = ?, updated_at = ?
            WHERE id = ?`,
-          [seat.identityId, seat.skillId, signerName, signerUserId, now, oldSeat.id],
+          [seat.characterId, seat.skillId, signerName, signerUserId, now, oldSeat.id],
         )
       } else {
         await run(
-          `INSERT INTO session_seats (session_id, seat_index, teammate_id, identity_id, skill_id, is_locked, signed_up_by, signed_up_by_user_id, created_at, updated_at)
-           VALUES (?, ?, NULL, ?, ?, 0, ?, ?, ?, ?)`,
-          [sessionId, seat.seatIndex, seat.identityId, seat.skillId, signerName, signerUserId, now, now],
+          `INSERT INTO session_seats
+             (session_id, seat_index, teammate_id, identity_id, character_id, skill_id, is_locked,
+              signed_up_by, signed_up_by_user_id, created_at, updated_at)
+           VALUES (?, ?, NULL, NULL, ?, ?, 0, ?, ?, ?, ?)`,
+          [sessionId, seat.seatIndex, seat.characterId, seat.skillId, signerName, signerUserId, now, now],
         )
       }
     }
@@ -561,6 +768,9 @@ export async function handleUpdateSession(req, res, body, sessionId) {
       targetId: sessionId,
       detail: `编辑场次 #${sessionId}（${input.playDate} ${input.startTime}-${input.endTime}，${input.modeInfo.name}，${input.teamSize} 人）`,
     })
+  }
+  if (input.forceApplied) {
+    await writeForceOverrideAudit(user, sessionId, input.conflicts, input.playDate, input.startTime, input.endTime)
   }
   sendJson(res, 200, { ok: true })
 }
@@ -674,53 +884,52 @@ function isSeatSigner(seat, user) {
   return Boolean(seat.signed_up_by && seat.signed_up_by === user.username)
 }
 
-/** POST /api/sessions/:id/seats/:seatIndex/signup：用自己名下的身份报名空席位 */
+/** POST /api/sessions/:id/seats/:seatIndex/signup：用自己名下的角色报名空席位（角色心法即席位心法） */
 export async function handleSignUpSeat(req, res, body, sessionId, seatIndex) {
   const user = req.authUser
   const session = await getSessionOrThrow(sessionId)
   if (session.status !== 'active') throw new HttpError(400, '这场约战已取消，不能报名')
 
-  const identityId = Number(body.identityId)
-  const skillId = Number(body.skillId)
-  if (!identityId || !skillId) throw new HttpError(400, '报名需要选择你的游戏身份与心法')
-  const identity = await findIdentityOrThrow(identityId)
-  if (Number(identity.user_id) !== user.id) throw new HttpError(403, '只能使用自己名下的游戏身份报名')
-  if (bool(identity.is_archived)) throw new HttpError(400, '该身份已归档，不能报名；请选择其他身份')
-  await assertIdentityOwnsSkill(identityId, skillId)
+  const characterId = Number(body.characterId)
+  if (!Number.isInteger(characterId) || characterId <= 0) throw new HttpError(400, '报名需要选择你的游戏角色')
+  const character = await findCharacterOrThrow(characterId)
+  if (Number(character.user_id) !== user.id) throw new HttpError(403, '只能使用自己名下的角色报名')
+  if (bool(character.is_archived)) throw new HttpError(400, '该角色已归档，不能报名；请选择其他角色')
 
   const seats = await query('SELECT * FROM session_seats WHERE session_id = ?', [sessionId])
   const seat = seats.find((item) => Number(item.seat_index) === Number(seatIndex))
   if (!seat) throw new HttpError(404, '席位不存在')
   if (bool(seat.is_locked)) throw new HttpError(403, '创建人已锁定排班，暂时不能报名')
-  if (seat.identity_id != null || seat.teammate_id != null) throw new HttpError(409, '这个席位已被报名，请刷新后再试')
-  if (seats.some((item) => Number(item.identity_id) === identityId)) {
-    throw new HttpError(409, `身份「${identity.nickname}」已经在这场约战的其他席位上了，同一身份不能重复上座`)
+  if (seat.character_id != null || seat.teammate_id != null) throw new HttpError(409, '这个席位已被报名，请刷新后再试')
+
+  // 同队互斥：同一个剑网三账号在本场已有角色上阵
+  for (const item of seats) {
+    if (item.character_id == null) continue
+    const occupiedRows = await query('SELECT id, nickname, jx3_account_id FROM characters WHERE id = ?', [item.character_id])
+    const occupied = occupiedRows[0]
+    if (occupied && Number(occupied.jx3_account_id) === Number(character.jx3_account_id)) {
+      throw new HttpError(
+        409,
+        `该剑网三账号已在本队伍中（本场已有角色「${occupied.nickname}」上阵），同一账号下的角色不能同时进同一队`,
+        MUTEX_CONFLICT_CODE,
+      )
+    }
   }
-  await assertNoIdentityConflict(identity, String(session.play_date).slice(0, 10), session.start_time, session.end_time, sessionId)
+  // 同时间段互斥：同一账号不能同时参加两场进行中的约战
+  const playDate = String(session.play_date).slice(0, 10)
+  const conflict = await findAccountOverlapConflict(character, playDate, session.start_time, session.end_time, sessionId)
+  if (conflict) {
+    throw new HttpError(409, describeOverlapConflict(character, conflict), MUTEX_CONFLICT_CODE)
+  }
 
   const updated = await query(
     `UPDATE session_seats
-     SET teammate_id = NULL, identity_id = ?, skill_id = ?, signed_up_by = ?, signed_up_by_user_id = ?, updated_at = ?
-     WHERE id = ? AND identity_id IS NULL AND teammate_id IS NULL AND is_locked = FALSE RETURNING id`,
-    [identityId, skillId, user.username, user.id, nowIso(), seat.id],
+     SET teammate_id = NULL, identity_id = NULL, character_id = ?, skill_id = ?,
+         signed_up_by = ?, signed_up_by_user_id = ?, updated_at = ?
+     WHERE id = ? AND character_id IS NULL AND teammate_id IS NULL AND is_locked = FALSE RETURNING id`,
+    [characterId, Number(character.skill_id), user.username, user.id, nowIso(), seat.id],
   )
   if (!updated.length) throw new HttpError(409, '报名未成功：席位状态已变化，请刷新后再试')
-  sendJson(res, 200, { ok: true })
-}
-
-/** PATCH /api/seats/:seatId/skill：报名者调整自己席位的心法（必须是该身份拥有的心法） */
-export async function handleUpdateSignupSkill(req, res, body, seatId) {
-  const user = req.authUser
-  const rows = await query('SELECT * FROM session_seats WHERE id = ?', [seatId])
-  if (!rows.length) throw new HttpError(404, '席位不存在')
-  const seat = rows[0]
-  if (bool(seat.is_locked)) throw new HttpError(403, '创建人已锁定排班，需由创建人调整')
-  if (!isSeatSigner(seat, user)) throw new HttpError(403, '只有报名者本人可以调整这个席位的心法')
-  if (seat.identity_id == null) throw new HttpError(400, '席位没有绑定身份')
-  const skillId = Number(body.skillId)
-  if (!skillId) throw new HttpError(400, '请选择心法')
-  await assertIdentityOwnsSkill(Number(seat.identity_id), skillId)
-  await query('UPDATE session_seats SET skill_id = ?, updated_at = ? WHERE id = ?', [skillId, nowIso(), seatId])
   sendJson(res, 200, { ok: true })
 }
 
@@ -734,7 +943,8 @@ export async function handleCancelSignup(req, res, _body, seatId) {
   if (!isSeatSigner(seat, user)) throw new HttpError(403, '只有报名者本人可以取消这个席位的报名')
   await query(
     `UPDATE session_seats
-     SET teammate_id = NULL, identity_id = NULL, skill_id = NULL, signed_up_by = NULL, signed_up_by_user_id = NULL, updated_at = ?
+     SET teammate_id = NULL, identity_id = NULL, character_id = NULL, skill_id = NULL,
+         signed_up_by = NULL, signed_up_by_user_id = NULL, updated_at = ?
      WHERE id = ?`,
     [nowIso(), seatId],
   )
@@ -815,19 +1025,21 @@ export async function handleUpdateSkill(req, res, body, skillId) {
   sendJson(res, 200, { ok: true })
 }
 
-/** DELETE /api/admin/skills/:id：删除心法前做引用保护（被身份或历史席位引用时禁止删除） */
+/** DELETE /api/admin/skills/:id：删除心法前做引用保护（被角色、旧身份或历史席位引用时禁止删除） */
 export async function handleDeleteSkill(req, res, _body, skillId) {
   const actor = req.authUser
   requireRole(actor, 'admin', 'super_admin')
   const rows = await query('SELECT * FROM skills WHERE id = ?', [skillId])
   if (!rows.length) throw new HttpError(404, '心法不存在')
+  const characterRefs = await query('SELECT COUNT(*) AS n FROM characters WHERE skill_id = ?', [skillId])
   const identityRefs = await query('SELECT COUNT(*) AS n FROM identity_skills WHERE skill_id = ?', [skillId])
   const seatRefs = await query('SELECT COUNT(*) AS n FROM session_seats WHERE skill_id = ?', [skillId])
-  const referenced = Number(identityRefs[0]?.n || 0) + Number(seatRefs[0]?.n || 0)
+  const referenced =
+    Number(characterRefs[0]?.n || 0) + Number(identityRefs[0]?.n || 0) + Number(seatRefs[0]?.n || 0)
   if (referenced > 0) {
     throw new HttpError(
       409,
-      `心法「${rows[0].name}」已被 ${referenced} 条身份或历史场次记录引用，不能删除，避免排班数据损坏`,
+      `心法「${rows[0].name}」已被 ${referenced} 条角色或历史场次记录引用，不能删除，避免排班数据损坏`,
     )
   }
   await query('DELETE FROM skills WHERE id = ?', [skillId])

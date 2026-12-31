@@ -13,23 +13,44 @@ import { query } from '../db/database.mjs'
 import { requireRole } from '../auth/session.mjs'
 import { HttpError, sendJson } from '../http.mjs'
 
+/** 剑网三账号与角色的增删改 / 归档（含管理员治理，以及 V2 阶段 2 遗留的旧身份动作名） */
+const CHARACTER_AUDIT_ACTIONS = [
+  // V2.1 阶段 2：剑网三账号与角色
+  'create_account',
+  'update_account',
+  'delete_account',
+  'admin_update_account',
+  'admin_delete_account',
+  'create_character',
+  'update_character',
+  'delete_character',
+  'archive_character',
+  'unarchive_character',
+  'admin_update_character',
+  'admin_delete_character',
+  'admin_archive_character',
+  'admin_unarchive_character',
+  // 旧身份（V2 阶段 2）历史日志，保留查询兼容
+  'create_identity',
+  'update_identity',
+  'delete_identity',
+  'archive_identity',
+  'admin_update_identity',
+  'admin_delete_identity',
+  'admin_archive_identity',
+]
+
 /** 审计动作分组：前端筛选下拉的分类与之一一对应 */
 export const AUDIT_ACTION_GROUPS = {
   /** 登录 / 注册 / 改密 */
   auth: ['register', 'login', 'login_failed', 'logout', 'change_password'],
   /** 管理员对用户账号的操作 */
   user: ['enable_user', 'disable_user', 'delete_user', 'reset_password', 'force_logout', 'change_role'],
-  /** 游戏身份的增删改 / 归档（含管理员治理） */
-  identity: [
-    'create_identity',
-    'update_identity',
-    'delete_identity',
-    'archive_identity',
-    'admin_update_identity',
-    'admin_delete_identity',
-    'admin_archive_identity',
-  ],
-  /** 场次的新建 / 编辑 / 删除 / 取消恢复 / 锁定（含管理员强制调整） */
+  /** 剑网三账号 / 角色管理（含管理员治理） */
+  character: CHARACTER_AUDIT_ACTIONS,
+  /** 旧分类名兼容：identity 与 character 指向同一组动作 */
+  identity: CHARACTER_AUDIT_ACTIONS,
+  /** 场次的新建 / 编辑 / 删除 / 取消恢复 / 锁定（含管理员强制调整与强制覆盖互斥） */
   session: [
     'create_session',
     'update_session',
@@ -44,6 +65,7 @@ export const AUDIT_ACTION_GROUPS = {
     'admin_restore_session',
     'admin_lock_session',
     'admin_unlock_session',
+    'admin_force_override',
   ],
   /** 心法图鉴维护 */
   skill: ['create_skill', 'update_skill', 'delete_skill'],

@@ -9,6 +9,8 @@
  *  5. V1 名册兼容：把 teammates 逐条映射为对应账号（或超级管理员代管）的默认游戏身份，
  *     并回填场次创建身份、席位身份与报名者账号（已在阶段 2 完成，重复执行为幂等）；
  *  6. V2.1 心法目录补全：按标准目录幂等补齐 32 个心法及其门派 / 定位标签，历史旧名原地改名保留引用。
+ *  7. V2.1 阶段 2 账号-角色迁移：把旧的「游戏身份 + 身份心法」幂等映射为「默认剑网三账号 + 角色」，
+ *     旧席位 / 创建身份 / 报名记录回填 character_id，历史排班完整保留。
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -63,6 +65,7 @@ async function applyMigrations(driver) {
     { version: '003_team_modes', file: `migrations/003_team_modes.${suffix}.sql` },
     { version: '004_audit_indexes', file: `migrations/004_audit_indexes.${suffix}.sql` },
     { version: '005_skill_catalog', file: `migrations/005_skill_catalog.${suffix}.sql` },
+    { version: '006_accounts_characters', file: `migrations/006_accounts_characters.${suffix}.sql` },
   ]
   for (const migration of migrations) {
     if (applied.has(migration.version)) continue
@@ -356,6 +359,162 @@ export async function syncSkillCatalog() {
   return { inserted, updated, renamed }
 }
 
+/**
+ * V2.1 阶段 2：旧「游戏身份 + 身份心法」→「默认剑网三账号 + 角色」兼容迁移（幂等）。
+ *
+ * 映射规则：
+ *  - 每个旧身份生成一个默认剑网三账号（名称「默认账号·<原身份名>」），避免把不同旧身份错误合并成同一账号而互相排斥；
+ *  - 旧身份每绑定 1 个心法就生成 1 个角色：第 1 个角色沿用原身份名，其余命名「原身份名·心法名」；
+ *  - 角色保留原区服 / 头像底色 / 归档状态；旧身份 id 与旧心法 id 记录在 legacy_identity_id / legacy_skill_id 上；
+ *  - 历史席位按「旧身份 + 旧心法」精确回填 character_id；场次创建角色优先取本场席位里同身份的角色；
+ *  - 重复执行只会补齐缺失映射（新增=0），不会重复建账号 / 角色，也不会改动已有排班引用。
+ */
+export async function migrateIdentitiesToCharacters() {
+  const identities = await query('SELECT * FROM game_identities ORDER BY id')
+  const now = new Date().toISOString()
+  let accountsCreated = 0
+  let charactersCreated = 0
+  let seatsLinked = 0
+  let creatorsLinked = 0
+
+  for (const identity of identities) {
+    // 该旧身份可用的心法：绑定表 + 历史席位实际用过的（V1 数据允许任意心法，历史席位优先保证能映射）
+    const identitySkillRows = await query('SELECT skill_id FROM identity_skills WHERE identity_id = ? ORDER BY skill_id', [identity.id])
+    const seatSkillRows = await query(
+      'SELECT DISTINCT skill_id FROM session_seats WHERE identity_id = ? AND skill_id IS NOT NULL ORDER BY skill_id',
+      [identity.id],
+    )
+    const skillIds = Array.from(
+      new Set([...seatSkillRows.map((row) => Number(row.skill_id)), ...identitySkillRows.map((row) => Number(row.skill_id))]),
+    ).filter((id) => Number.isInteger(id) && id > 0)
+    if (skillIds.length === 0) continue
+
+    // 已有全部映射时直接跳过，避免重复创建默认账号
+    const existingChars = await query(
+      'SELECT legacy_skill_id FROM characters WHERE legacy_identity_id = ?',
+      [identity.id],
+    )
+    const mappedSkillIds = new Set(existingChars.map((row) => Number(row.legacy_skill_id)))
+    const pendingSkillIds = skillIds.filter((id) => !mappedSkillIds.has(id))
+    if (pendingSkillIds.length === 0 && existingChars.length > 0) continue
+
+    // 每次都以完整心法列表计算角色名后缀，保证重跑时命名一致
+    const skillNameById = new Map()
+    for (const skillId of skillIds) {
+      const rows = await query('SELECT name FROM skills WHERE id = ?', [skillId])
+      if (rows[0]) skillNameById.set(skillId, rows[0].name)
+    }
+
+    // 找到或创建该旧身份对应的默认账号
+    const baseAccountName = `默认账号·${identity.nickname}`.slice(0, 40)
+    let accountRow = (await query('SELECT id FROM jx3_accounts WHERE user_id = ? AND name = ?', [identity.user_id, baseAccountName]))[0]
+    let accountId
+    if (accountRow) {
+      accountId = Number(accountRow.id)
+    } else {
+      let accountName = baseAccountName
+      let suffix = 1
+      while ((await query('SELECT id FROM jx3_accounts WHERE user_id = ? AND name = ?', [identity.user_id, accountName])).length) {
+        suffix += 1
+        accountName = `${baseAccountName}${suffix}`.slice(0, 44)
+      }
+      const inserted = await query(
+        `INSERT INTO jx3_accounts (user_id, name, note, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?) RETURNING id`,
+        [identity.user_id, accountName, `由旧身份「${identity.nickname}」自动迁移，可自行重命名`, now, now],
+      )
+      accountId = Number(inserted[0].id)
+      accountsCreated += 1
+    }
+
+    for (let index = 0; index < skillIds.length; index += 1) {
+      const skillId = skillIds[index]
+      if (mappedSkillIds.has(skillId)) continue
+      const baseNickname = index === 0 ? identity.nickname : `${identity.nickname}·${skillNameById.get(skillId) || `心法${skillId}`}`
+      let nickname = Array.from(baseNickname).slice(0, 24).join('')
+      let dupSuffix = 1
+      while (
+        (await query('SELECT id FROM characters WHERE jx3_account_id = ? AND nickname = ?', [accountId, nickname])).length
+      ) {
+        dupSuffix += 1
+        nickname = `${Array.from(baseNickname).slice(0, 22).join('')}${dupSuffix}`
+      }
+      await query(
+        `INSERT INTO characters
+           (jx3_account_id, user_id, nickname, server_name, skill_id, avatar_color, is_archived,
+            legacy_identity_id, legacy_skill_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          accountId,
+          identity.user_id,
+          nickname,
+          identity.server_name || null,
+          skillId,
+          identity.avatar_color || '#2563EB',
+          identity.is_archived ? 1 : 0,
+          identity.id,
+          skillId,
+          now,
+          now,
+        ],
+      )
+      charactersCreated += 1
+    }
+  }
+
+  // 历史席位回填 character_id（按旧身份 + 旧心法精确匹配，缺失时回退到该旧身份最早的角色）
+  const seats = await query(
+    'SELECT id, identity_id, skill_id, character_id FROM session_seats WHERE character_id IS NULL AND identity_id IS NOT NULL',
+  )
+  for (const seat of seats) {
+    let charRows = []
+    if (seat.skill_id != null) {
+      charRows = await query('SELECT id, skill_id FROM characters WHERE legacy_identity_id = ? AND legacy_skill_id = ?', [
+        seat.identity_id,
+        seat.skill_id,
+      ])
+    }
+    if (!charRows.length) {
+      charRows = await query('SELECT id, skill_id FROM characters WHERE legacy_identity_id = ? ORDER BY id LIMIT 1', [
+        seat.identity_id,
+      ])
+    }
+    if (charRows.length) {
+      await query('UPDATE session_seats SET character_id = ?, skill_id = COALESCE(skill_id, ?) WHERE id = ?', [
+        charRows[0].id,
+        charRows[0].skill_id,
+        seat.id,
+      ])
+      seatsLinked += 1
+    }
+  }
+
+  // 场次创建身份回填 creator_character_id
+  const sessions = await query(
+    'SELECT id, creator_identity_id FROM sessions WHERE creator_character_id IS NULL AND creator_identity_id IS NOT NULL',
+  )
+  for (const session of sessions) {
+    let rows = await query(
+      `SELECT c.id FROM session_seats ss
+       JOIN characters c ON c.id = ss.character_id
+       WHERE ss.session_id = ? AND c.legacy_identity_id = ?
+       ORDER BY ss.seat_index LIMIT 1`,
+      [session.id, session.creator_identity_id],
+    )
+    if (!rows.length) {
+      rows = await query('SELECT id FROM characters WHERE legacy_identity_id = ? ORDER BY id LIMIT 1', [
+        session.creator_identity_id,
+      ])
+    }
+    if (rows.length) {
+      await query('UPDATE sessions SET creator_character_id = ? WHERE id = ?', [rows[0].id, session.id])
+      creatorsLinked += 1
+    }
+  }
+
+  return { accountsCreated, charactersCreated, seatsLinked, creatorsLinked }
+}
+
 export async function runMigrations() {
   const driver = await initDatabase()
   await applyMigrations(driver)
@@ -364,7 +523,8 @@ export async function runMigrations() {
   const mappedIdentities = await mapLegacyRosterToIdentities()
   const normalizedSeats = await ensureSessionSeats()
   const skillCatalog = await syncSkillCatalog()
-  return { driver, createdAdmin, imported, mappedIdentities, normalizedSeats, skillCatalog }
+  const accountCharacters = await migrateIdentitiesToCharacters()
+  return { driver, createdAdmin, imported, mappedIdentities, normalizedSeats, skillCatalog, accountCharacters }
 }
 
 // 直接以 CLI 方式运行时执行并打印结果
@@ -372,7 +532,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   runMigrations()
     .then((result) => {
       console.log(
-        `[migrate] driver=${result.driver} 默认管理员新建=${result.createdAdmin} V1数据导入=${result.imported} 身份映射=${result.mappedIdentities} 补齐席位=${result.normalizedSeats} 心法补全(新增=${result.skillCatalog.inserted} 更新=${result.skillCatalog.updated} 改名=${result.skillCatalog.renamed})`,
+        `[migrate] driver=${result.driver} 默认管理员新建=${result.createdAdmin} V1数据导入=${result.imported} 身份映射=${result.mappedIdentities} 补齐席位=${result.normalizedSeats} 心法补全(新增=${result.skillCatalog.inserted} 更新=${result.skillCatalog.updated} 改名=${result.skillCatalog.renamed}) 账号角色迁移(账号=${result.accountCharacters.accountsCreated} 角色=${result.accountCharacters.charactersCreated} 席位=${result.accountCharacters.seatsLinked} 创建角色=${result.accountCharacters.creatorsLinked})`,
       )
     })
     .catch((error) => {

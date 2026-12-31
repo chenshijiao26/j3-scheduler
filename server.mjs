@@ -22,21 +22,23 @@ import {
   handleRegister,
 } from './server/routes/authRoutes.mjs'
 import {
-  handleArchiveIdentity,
+  handleArchiveCharacter,
   handleBootstrap,
   handleCancelSignup,
-  handleCreateIdentity,
+  handleCreateAccount,
+  handleCreateCharacter,
   handleCreateSession,
   handleCreateSkill,
-  handleDeleteIdentity,
+  handleDeleteAccount,
+  handleDeleteCharacter,
   handleDeleteSession,
   handleDeleteSkill,
   handleSetSessionLock,
   handleSetSessionStatus,
   handleSignUpSeat,
-  handleUpdateIdentity,
+  handleUpdateAccount,
+  handleUpdateCharacter,
   handleUpdateSession,
-  handleUpdateSignupSkill,
   handleUpdateSkill,
 } from './server/routes/appRoutes.mjs'
 import { handleDeleteUser, handleListUsers, handleUpdateUser } from './server/routes/adminRoutes.mjs'
@@ -142,31 +144,40 @@ async function handleApi(req, res, url) {
     body = await readJson(req)
     return handleSignUpSeat(req, res, body, Number(match[1]), Number(match[2]))
   }
-  match = /^\/api\/seats\/(\d+)\/skill$/.exec(path)
-  if (match && method === 'PATCH') {
-    body = await readJson(req)
-    return handleUpdateSignupSkill(req, res, body, Number(match[1]))
-  }
   match = /^\/api\/seats\/(\d+)\/signup$/.exec(path)
   if (match && method === 'DELETE') return handleCancelSignup(req, res, {}, Number(match[1]))
 
-  // 游戏身份（本人创建 / 管理；管理员可治理任意身份）
-  if (path === '/api/identities' && method === 'POST') {
+  // 剑网三账号（本人创建 / 管理；管理员可治理任意账号）
+  if (path === '/api/jx3-accounts' && method === 'POST') {
     body = await readJson(req)
-    return handleCreateIdentity(req, res, body)
+    return handleCreateAccount(req, res, body)
   }
-  match = /^\/api\/identities\/(\d+)$/.exec(path)
+  match = /^\/api\/jx3-accounts\/(\d+)$/.exec(path)
   if (match) {
     if (method === 'PUT') {
       body = await readJson(req)
-      return handleUpdateIdentity(req, res, body, Number(match[1]))
+      return handleUpdateAccount(req, res, body, Number(match[1]))
     }
-    if (method === 'DELETE') return handleDeleteIdentity(req, res, {}, Number(match[1]))
+    if (method === 'DELETE') return handleDeleteAccount(req, res, {}, Number(match[1]))
   }
-  match = /^\/api\/identities\/(\d+)\/archive$/.exec(path)
+
+  // 角色（属于某个剑网三账号；本人创建 / 管理；管理员可治理任意角色）
+  if (path === '/api/characters' && method === 'POST') {
+    body = await readJson(req)
+    return handleCreateCharacter(req, res, body)
+  }
+  match = /^\/api\/characters\/(\d+)$/.exec(path)
+  if (match) {
+    if (method === 'PUT') {
+      body = await readJson(req)
+      return handleUpdateCharacter(req, res, body, Number(match[1]))
+    }
+    if (method === 'DELETE') return handleDeleteCharacter(req, res, {}, Number(match[1]))
+  }
+  match = /^\/api\/characters\/(\d+)\/archive$/.exec(path)
   if (match && method === 'PATCH') {
     body = await readJson(req)
-    return handleArchiveIdentity(req, res, body, Number(match[1]))
+    return handleArchiveCharacter(req, res, body, Number(match[1]))
   }
 
   // 心法图鉴
@@ -184,7 +195,9 @@ async function handleApi(req, res, url) {
 }
 
 const migrationResult = await runMigrations()
-console.log(`[j3-scheduler] db=${migrationResult.driver} 默认管理员新建=${migrationResult.createdAdmin} V1数据导入=${migrationResult.imported} 身份映射=${migrationResult.mappedIdentities} 补齐席位=${migrationResult.normalizedSeats} 心法补全(新增=${migrationResult.skillCatalog.inserted} 更新=${migrationResult.skillCatalog.updated} 改名=${migrationResult.skillCatalog.renamed})`)
+console.log(
+  `[j3-scheduler] db=${migrationResult.driver} 默认管理员新建=${migrationResult.createdAdmin} V1数据导入=${migrationResult.imported} 身份映射=${migrationResult.mappedIdentities} 补齐席位=${migrationResult.normalizedSeats} 心法补全(新增=${migrationResult.skillCatalog.inserted} 更新=${migrationResult.skillCatalog.updated} 改名=${migrationResult.skillCatalog.renamed}) 账号角色迁移(账号=${migrationResult.accountCharacters.accountsCreated} 角色=${migrationResult.accountCharacters.charactersCreated} 席位=${migrationResult.accountCharacters.seatsLinked} 创建角色=${migrationResult.accountCharacters.creatorsLinked})`,
+)
 
 const server = createServer(async (req, res) => {
   try {
@@ -230,7 +243,9 @@ const server = createServer(async (req, res) => {
           ? '数据重复，请检查用户名或名称是否已存在'
           : `服务器内部错误：${error instanceof Error ? error.message : '未知错误'}`
     if (status >= 500) console.error('[api]', error)
-    sendJson(res, status, { error: message })
+    const payload = { error: message }
+    if (error instanceof HttpError && error.code) payload.code = error.code
+    sendJson(res, status, payload)
   }
 })
 
