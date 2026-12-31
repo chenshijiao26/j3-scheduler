@@ -40,6 +40,7 @@ import {
   handleUpdateSkill,
 } from './server/routes/appRoutes.mjs'
 import { handleDeleteUser, handleListUsers, handleUpdateUser } from './server/routes/adminRoutes.mjs'
+import { handleListAuditLogs } from './server/routes/auditRoutes.mjs'
 
 const projectRoot = resolve(fileURLToPath(new URL('.', import.meta.url)))
 const distDir = join(projectRoot, 'dist')
@@ -101,6 +102,7 @@ async function handleApi(req, res, url) {
 
   // 管理员接口
   if (path === '/api/admin/users' && method === 'GET') return handleListUsers(req, res)
+  if (path === '/api/admin/audit-logs' && method === 'GET') return handleListAuditLogs(req, res)
   let match = /^\/api\/admin\/users\/(\d+)$/.exec(path)
   if (match) {
     if (method === 'PATCH') {

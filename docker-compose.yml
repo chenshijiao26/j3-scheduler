@@ -1,0 +1,26 @@
+services:
+  j3-scheduler:
+    build: .
+    image: j3-scheduler:local
+    container_name: j3-scheduler
+    restart: unless-stopped
+    ports:
+      # 生产环境建议改为 "127.0.0.1:3000:3000"，仅通过本机反向代理对外提供 HTTPS
+      - "3000:3000"
+    environment:
+      PORT: "3000"
+      DATABASE_PATH: "/app/data/j3-scheduler.sqlite"
+      # 首次启动创建默认超级管理员；生产请通过 .env 修改默认密码
+      ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-74480336}"
+      DEFAULT_RESET_PASSWORD: "${DEFAULT_RESET_PASSWORD:-74480336}"
+      SESSION_TTL_DAYS: "14"
+      ALLOW_REGISTRATION: "true"
+      POLL_INTERVAL_MS: "30000"
+      # 通过 HTTPS 反向代理对外提供服务时改为 "true"
+      COOKIE_SECURE: "false"
+    volumes:
+      - j3-data:/app/data
+
+volumes:
+  j3-data:

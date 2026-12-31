@@ -140,6 +140,24 @@ export interface AdminUser extends AuthUser {
   activeSessions: number
 }
 
+/** 审计日志条目：对应 audit_logs 表（操作人 / 动作 / 对象 / 内容 / 时间） */
+export interface AuditLog {
+  id: number
+  /** 操作人账号 id；登录失败等未登录场景为 null */
+  actor_id: number | null
+  /** 操作人用户名（登录失败时为尝试登录的用户名） */
+  actor_name: string
+  /** 动作代码，如 login / reset_password / admin_adjust_session */
+  action: string
+  /** 对象类型：user / session / identity / skill */
+  target_type: string | null
+  /** 对象 id（字符串保存，兼容历史 / 非数字主键） */
+  target_id: string | null
+  /** 操作内容说明 */
+  detail: string
+  created_at: string
+}
+
 /** 顶部导航标签页 */
 export type TabKey = 'schedule' | 'roster' | 'identities' | 'skills' | 'admin'
 
