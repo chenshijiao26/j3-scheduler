@@ -22,20 +22,22 @@ import {
   handleRegister,
 } from './server/routes/authRoutes.mjs'
 import {
+  handleArchiveIdentity,
   handleBootstrap,
   handleCancelSignup,
+  handleCreateIdentity,
   handleCreateSession,
   handleCreateSkill,
-  handleCreateTeammate,
+  handleDeleteIdentity,
   handleDeleteSession,
-  handleDeleteTeammate,
+  handleDeleteSkill,
   handleSetSessionLock,
   handleSetSessionStatus,
   handleSignUpSeat,
+  handleUpdateIdentity,
   handleUpdateSession,
   handleUpdateSignupSkill,
   handleUpdateSkill,
-  handleUpdateTeammate,
 } from './server/routes/appRoutes.mjs'
 import { handleDeleteUser, handleListUsers, handleUpdateUser } from './server/routes/adminRoutes.mjs'
 
@@ -107,6 +109,8 @@ async function handleApi(req, res, url) {
     }
     if (method === 'DELETE') return handleDeleteUser(req, res, {}, Number(match[1]))
   }
+  match = /^\/api\/admin\/skills\/(\d+)$/.exec(path)
+  if (match && method === 'DELETE') return handleDeleteSkill(req, res, {}, Number(match[1]))
 
   // 场次与席位
   if (path === '/api/sessions' && method === 'POST') {
@@ -144,18 +148,23 @@ async function handleApi(req, res, url) {
   match = /^\/api\/seats\/(\d+)\/signup$/.exec(path)
   if (match && method === 'DELETE') return handleCancelSignup(req, res, {}, Number(match[1]))
 
-  // 队友名册
-  if (path === '/api/teammates' && method === 'POST') {
+  // 游戏身份（本人创建 / 管理；管理员可治理任意身份）
+  if (path === '/api/identities' && method === 'POST') {
     body = await readJson(req)
-    return handleCreateTeammate(req, res, body)
+    return handleCreateIdentity(req, res, body)
   }
-  match = /^\/api\/teammates\/(\d+)$/.exec(path)
+  match = /^\/api\/identities\/(\d+)$/.exec(path)
   if (match) {
     if (method === 'PUT') {
       body = await readJson(req)
-      return handleUpdateTeammate(req, res, body, Number(match[1]))
+      return handleUpdateIdentity(req, res, body, Number(match[1]))
     }
-    if (method === 'DELETE') return handleDeleteTeammate(req, res, {}, Number(match[1]))
+    if (method === 'DELETE') return handleDeleteIdentity(req, res, {}, Number(match[1]))
+  }
+  match = /^\/api\/identities\/(\d+)\/archive$/.exec(path)
+  if (match && method === 'PATCH') {
+    body = await readJson(req)
+    return handleArchiveIdentity(req, res, body, Number(match[1]))
   }
 
   // 心法图鉴
@@ -173,7 +182,7 @@ async function handleApi(req, res, url) {
 }
 
 const migrationResult = await runMigrations()
-console.log(`[j3-scheduler] db=${migrationResult.driver} 默认管理员新建=${migrationResult.createdAdmin} V1数据导入=${migrationResult.imported}`)
+console.log(`[j3-scheduler] db=${migrationResult.driver} 默认管理员新建=${migrationResult.createdAdmin} V1数据导入=${migrationResult.imported} 身份映射=${migrationResult.mappedIdentities}`)
 
 const server = createServer(async (req, res) => {
   try {
