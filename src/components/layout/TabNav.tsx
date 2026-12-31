@@ -1,22 +1,25 @@
 import { cx } from '../../lib/displayUtils'
-import type { TabKey } from '../../types/models'
+import type { TabKey, UserRole } from '../../types/models'
 
 interface TabNavProps {
   activeTab: TabKey
+  role: UserRole
   onChange: (tab: TabKey) => void
 }
 
-const TABS: Array<{ key: TabKey; label: string }> = [
-  { key: 'schedule', label: '群友接打日程' },
-  { key: 'roster', label: '队友名册' },
-  { key: 'skills', label: '心法图鉴' },
-]
+/** 导航标签页：管理后台仅对管理员 / 超级管理员可见 */
+export function TabNav({ activeTab, role, onChange }: TabNavProps) {
+  const isAdmin = role === 'admin' || role === 'super_admin'
+  const tabs: Array<{ key: TabKey; label: string }> = [
+    { key: 'schedule', label: '群友接打日程' },
+    { key: 'roster', label: '队友名册' },
+    { key: 'skills', label: '心法图鉴' },
+    ...(isAdmin ? [{ key: 'admin' as TabKey, label: '管理后台' }] : []),
+  ]
 
-/** 导航标签页：群友接打日程 / 队友名册 / 心法图鉴 */
-export function TabNav({ activeTab, onChange }: TabNavProps) {
   return (
     <nav className="tab-nav" aria-label="页面导航">
-      {TABS.map((tab) => (
+      {tabs.map((tab) => (
         <button
           key={tab.key}
           type="button"
