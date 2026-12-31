@@ -1,0 +1,64 @@
+{
+  "note": "从 V1 云数据库导出的现有排班数据，用于 V2 初始化时保留既有场次与排班（play_date 已归一为 YYYY-MM-DD）",
+  "exportedAt": "2026-12-31",
+  "teammates": [
+    {"id": 14, "nickname": "eo", "role_name": "龙争虎斗 温翊翊", "avatar_color": "#16A34A"},
+    {"id": 15, "nickname": "桃源公主殿下", "role_name": "多喝热水", "avatar_color": "#7C3AED"},
+    {"id": 16, "nickname": "吴钩霜雪", "role_name": "长安城", "avatar_color": "#00FFBA"},
+    {"id": 17, "nickname": "酱紫鱼", "role_name": "乾坤一掷", "avatar_color": "#7C3AED"},
+    {"id": 18, "nickname": "翡翡", "role_name": "唯我独尊", "avatar_color": "#0F766E"},
+    {"id": 19, "nickname": "小兔", "role_name": null, "avatar_color": "#7C3AED"}
+  ],
+  "skills": [
+    {"id": 1, "name": "离经易道", "icon_text": "离经", "color": "#7C5CC4", "category": "万花", "description": "万花治疗心法，团队里的主奶"},
+    {"id": 2, "name": "花间游", "icon_text": "花间", "color": "#9333EA", "category": "万花", "description": "万花内功输出心法"},
+    {"id": 3, "name": "紫霞功", "icon_text": "紫霞", "color": "#6366F1", "category": "纯阳", "description": "纯阳内功输出心法，气纯"},
+    {"id": 4, "name": "太虚剑意", "icon_text": "太虚", "color": "#2563EB", "category": "纯阳", "description": "纯阳外功输出心法，剑纯"},
+    {"id": 5, "name": "云裳心经", "icon_text": "云裳", "color": "#EC4899", "category": "七秀", "description": "七秀治疗心法"},
+    {"id": 6, "name": "冰心诀", "icon_text": "冰心", "color": "#0891B2", "category": "七秀", "description": "七秀内功输出心法"},
+    {"id": 7, "name": "问水诀", "icon_text": "问水", "color": "#0EA5E9", "category": "藏剑", "description": "藏剑轻剑输出心法"},
+    {"id": 8, "name": "山居剑意", "icon_text": "山居", "color": "#B45309", "category": "藏剑", "description": "藏剑重剑输出心法"},
+    {"id": 9, "name": "隐龙诀", "icon_text": "隐龙", "color": "#4F46E5", "category": "凌雪阁", "description": "凌雪阁输出心法"},
+    {"id": 10, "name": "孤锋诀", "icon_text": "孤锋", "color": "#0F766E", "category": "刀宗", "description": "刀宗输出心法"},
+    {"id": 11, "name": "北傲诀", "icon_text": "北傲", "color": "#1D4ED8", "category": "霸刀", "description": "霸刀输出心法"},
+    {"id": 12, "name": "毒经", "icon_text": "毒经", "color": "#7E22CE", "category": "五毒", "description": "五毒内功输出心法"},
+    {"id": 13, "name": "补天诀", "icon_text": "补天", "color": "#059669", "category": "五毒", "description": "五毒治疗心法"},
+    {"id": 14, "name": "分山劲", "icon_text": "分山", "color": "#991B1B", "category": "苍云", "description": "苍云输出心法"},
+    {"id": 15, "name": "铁骨衣", "icon_text": "铁骨", "color": "#78716C", "category": "苍云", "description": "苍云防御心法，主T"},
+    {"id": 16, "name": "笑尘诀", "icon_text": "笑尘", "color": "#EA580C", "category": "丐帮", "description": "丐帮输出心法"},
+    {"id": 17, "name": "凌海诀", "icon_text": "凌海", "color": "#0369A1", "category": "蓬莱", "description": "蓬莱输出心法"},
+    {"id": 18, "name": "莫问", "icon_text": "莫问", "color": "#475569", "category": "长歌", "description": "长歌输出心法"},
+    {"id": 19, "name": "相知", "icon_text": "相知", "color": "#0D9488", "category": "长歌", "description": "长歌治疗心法"},
+    {"id": 20, "name": "傲血战意", "icon_text": "傲血", "color": "#DC2626", "category": "天策", "description": "天策输出心法"},
+    {"id": 21, "name": "铁牢律", "icon_text": "铁牢", "color": "#57534E", "category": "天策", "description": "天策防御心法，主T"},
+    {"id": 22, "name": "无方", "icon_text": "无方", "color": "#16A34A", "category": "北天药宗", "description": "北天药宗输出心法"},
+    {"id": 23, "name": "灵素", "icon_text": "灵素", "color": "#65A30D", "category": "北天药宗", "description": "北天药宗治疗心法"},
+    {"id": 24, "name": "山海源流", "icon_text": "山海", "color": "#14B8A6", "category": "万灵山庄", "description": "万灵山庄输出心法"},
+    {"id": 25, "name": "易筋经", "icon_text": "易筋", "color": "#D97706", "category": "少林", "description": "少林输出心法"},
+    {"id": 26, "name": "洗髓经", "icon_text": "洗髓", "color": "#A16207", "category": "少林", "description": "少林防御心法，主T"}
+  ],
+  "teammate_skills": [
+    {"teammate_id": 14, "skill_id": 23},
+    {"teammate_id": 15, "skill_id": 12},
+    {"teammate_id": 16, "skill_id": 17},
+    {"teammate_id": 16, "skill_id": 18},
+    {"teammate_id": 16, "skill_id": 19},
+    {"teammate_id": 17, "skill_id": 1},
+    {"teammate_id": 17, "skill_id": 18},
+    {"teammate_id": 17, "skill_id": 23},
+    {"teammate_id": 18, "skill_id": 22},
+    {"teammate_id": 19, "skill_id": 2}
+  ],
+  "sessions": [
+    {"id": 9, "play_date": "2026-12-30", "start_time": "21:00", "end_time": "23:00", "note": "1213段", "creator_name": "eo", "creator_teammate_id": 14, "status": "active"},
+    {"id": 10, "play_date": "2026-12-31", "start_time": "20:00", "end_time": "22:00", "note": "明咕咕", "creator_name": "eo", "creator_teammate_id": 14, "status": "active"}
+  ],
+  "session_seats": [
+    {"id": 25, "session_id": 9, "seat_index": 1, "teammate_id": 14, "skill_id": 23, "is_locked": true, "signed_up_by": null},
+    {"id": 26, "session_id": 9, "seat_index": 2, "teammate_id": 15, "skill_id": 12, "is_locked": true, "signed_up_by": null},
+    {"id": 27, "session_id": 9, "seat_index": 3, "teammate_id": 19, "skill_id": 2, "is_locked": true, "signed_up_by": null},
+    {"id": 28, "session_id": 10, "seat_index": 1, "teammate_id": 14, "skill_id": 19, "is_locked": false, "signed_up_by": null},
+    {"id": 29, "session_id": 10, "seat_index": 2, "teammate_id": null, "skill_id": null, "is_locked": false, "signed_up_by": null},
+    {"id": 30, "session_id": 10, "seat_index": 3, "teammate_id": null, "skill_id": null, "is_locked": false, "signed_up_by": null}
+  ]
+}
