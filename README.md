@@ -488,7 +488,7 @@ resolveSessions() 把 id 换成对象，按 mode / team_size 动态生成 2~25 �
 | **V2 阶段 1** | `feature/v2-stage1-auth-admin` | → `main` [#4](https://github.com/chenshijiao26/j3-scheduler/pull/4) | 自建账号登录墙、角色与管理员后台、标准数据库与迁移脚本、V1 数据兼容、30 秒轮询 |
 | V2 阶段 1 部署适配 | `fix/v2-stage1-optional-pg` | → `main` [#5](https://github.com/chenshijiao26/j3-scheduler/pull/5) | PostgreSQL 驱动改为按需安装，适配单端口发布环境，已部署上线 |
 | **V2 阶段 2** | `feature/v2-stage2-identities` | → `main` [#6](https://github.com/chenshijiao26/j3-scheduler/pull/6) | 多游戏身份与身份心法绑定、同一身份不可同队强校验、身份名册 / 我的身份 / 身份档案、管理后台身份治理、引用保护与 V1 名册映射 |
-| **V2 阶段 3** | `feature/v2-stage3-modes-admin` | → `main`（PR 创建后回填） | 8 种组队模式与自定义实际人数、2~25 动态席位、10/25 紧凑网格、管理员排班强制调整与「管理员调整」标注、心法图鉴维护、管理操作审计、V1/V2 数据兼容 |
+| **V2 阶段 3** | `feature/v2-stage3-modes-admin` | → `main` [#7](https://github.com/chenshijiao26/j3-scheduler/pull/7) | 8 种组队模式与自定义实际人数、2~25 动态席位、10/25 紧凑网格、管理员排班强制调整与「管理员调整」标注、心法图鉴维护、管理操作审计、V1/V2 数据兼容 |
 
 提交信息采用 Conventional Commits 规范：
 
