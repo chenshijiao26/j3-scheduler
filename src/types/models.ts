@@ -19,50 +19,72 @@ export interface Skill {
 }
 
 /**
- * 游戏身份（角色）：对应 game_identities 表。
- * 一个注册账号可以拥有多个游戏身份，身份只能由本人创建和管理，管理员可治理。
+ * 剑网三账号（V2.1 阶段 2）：对应 jx3_accounts 表。
+ * 属于某个登录用户，名称 / 备注完全自定义，仅作内部逻辑分组与「同账号互斥」依据；
+ * 不会展示在公开排班卡片上，只在「我的账号/角色」、个人档案与管理后台可见可改。
  */
-export interface GameIdentity {
+export interface Jx3Account {
   id: number
-  /** 所属账号 id */
+  /** 所属登录用户 id */
   user_id: number
-  /** 所属账号用户名（供身份名册 / 档案 / 管理后台展示） */
+  /** 所属登录用户名（展示用） */
   owner_username: string
-  /** 身份昵称 / 角色名（同一账号下唯一） */
+  /** 自定义账号名称（同一用户下唯一） */
+  name: string
+  /** 可选备注 */
+  note: string | null
+}
+
+/**
+ * 角色（V2.1 阶段 2）：对应 characters 表。
+ * 属于某个剑网三账号；默认一角色一心法（skill_id），带区服（server_name）。
+ */
+export interface Character {
+  id: number
+  /** 所属剑网三账号 id */
+  jx3_account_id: number
+  /** 所属登录用户 id（冗余字段，便于按用户过滤） */
+  user_id: number
+  /** 所属登录用户名（公开排班卡片展示的「用户」） */
+  owner_username: string
+  /** 所属剑网三账号名称（内部选择器 / 名册分组 / 后台展示） */
+  account_name: string
+  /** 角色昵称 */
   nickname: string
-  /** 可选绑定的剑三账号（允许不绑定） */
-  game_account: string | null
-  /** 可选绑定的区服 / 角色信息（允许不绑定） */
+  /** 区服名（如 梦江南）；历史迁移角色可能为空，需要用户补全 */
   server_name: string | null
+  /** 该角色唯一心法 id */
+  skill_id: number
   /** 头像底色（十六进制） */
   avatar_color: string | null
   /** 是否已归档：归档后不能再被排班或报名，但历史场次记录保留 */
   is_archived: boolean
 }
 
-/** 身份拥有的心法关联：identity_skills 表 */
-export interface IdentitySkill {
-  identity_id: number
-  skill_id: number
+/** 新增 / 编辑剑网三账号提交的数据 */
+export interface AccountInput {
+  name: string
+  note: string
 }
 
-/** 新增 / 编辑游戏身份时提交的数据 */
-export interface IdentityInput {
+/** 新增 / 编辑角色提交的数据 */
+export interface CharacterInput {
+  /** 创建时必填：所属剑网三账号 id；编辑时不可更改所属账号 */
+  jx3AccountId?: number | null
   nickname: string
-  gameAccount: string
   serverName: string
+  skillId: number
   avatarColor: string
-  /** 该身份拥有的心法 id 列表（至少 1 个） */
-  skillIds: number[]
 }
 
-/** 席位：对应 session_seats 表，绑定「身份 + 该身份下的一个心法」 */
+/** 席位：对应 session_seats 表，绑定「角色」+ 席位心法快照 */
 export interface SessionSeat {
   id: number
   /** 席位序号：1=队员一，2=队员二 … N=队员N（按场次实际队伍人数动态生成） */
   seat_index: number
-  /** 席位绑定的游戏身份（不再直接绑定账号） */
-  identity_id: number | null
+  /** 席位绑定的角色（V2.1 阶段 2 起，不再直接绑定旧身份） */
+  character_id: number | null
+  /** 席位心法快照（角色上阵当时的心法；角色之后改心法不会改写历史显示） */
   skill_id: number | null
   /** 创建人手动锁定排班后为 true */
   is_locked: boolean
@@ -93,12 +115,12 @@ export interface ArenaSession {
   /** 结束时间，格式 HH:MM */
   end_time: string
   note: string | null
-  /** 创建人身份昵称快照（兼容历史数据） */
+  /** 创建人角色昵称快照（兼容历史数据） */
   creator_name: string
   /** 创建人账号 id（权限判断优先使用） */
   creator_user_id: number | null
-  /** 创建身份 id */
-  creator_identity_id: number | null
+  /** 创建角色 id（V2.1 阶段 2 起记录） */
+  creator_character_id: number | null
   status: 'active' | 'cancelled'
   /** 组队模式（V2 阶段 3；历史场次默认 33PVP） */
   mode: TeamModeKey
@@ -158,7 +180,7 @@ export interface AuditLog {
   actor_name: string
   /** 动作代码，如 login / reset_password / admin_adjust_session */
   action: string
-  /** 对象类型：user / session / identity / skill */
+  /** 对象类型：user / session / character / account / skill */
   target_type: string | null
   /** 对象 id（字符串保存，兼容历史 / 非数字主键） */
   target_id: string | null
@@ -168,12 +190,11 @@ export interface AuditLog {
 }
 
 /** 顶部导航标签页 */
-export type TabKey = 'schedule' | 'roster' | 'identities' | 'skills' | 'admin'
+export type TabKey = 'schedule' | 'roster' | 'characters' | 'skills' | 'admin'
 
-/** 新建 / 编辑场次时，单个席位的选择结果：身份 + 该身份下的心法 */
+/** 新建 / 编辑场次时，单个席位的选择结果：绑定 1 个角色（心法取该角色的心法） */
 export interface SeatDraft {
-  identityId: number | null
-  skillId: number | null
+  characterId: number | null
 }
 
 /** 新建 / 编辑 / 复制场次表单提交的数据 */
@@ -186,8 +207,8 @@ export interface NewSessionInput {
   mode: TeamModeKey
   /** 实际队伍人数（2 人模式固定 2 人；其余 2~模式上限） */
   teamSize: number
-  /** 创建身份（必须是当前账号名下的身份；管理员调整时保留原创建身份） */
-  creatorIdentityId: number | null
+  /** 创建角色（必须是当前账号名下的角色；管理员调整时保留原创建角色） */
+  creatorCharacterId: number | null
   /** 按实际队伍人数动态生成的席位（队员一 … 队员N） */
   seats: SeatDraft[]
 }

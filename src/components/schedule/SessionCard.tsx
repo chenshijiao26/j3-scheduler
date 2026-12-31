@@ -26,8 +26,6 @@ interface SessionCardProps {
   onToggleLock: (session: ResolvedSession) => void
   /** 空席位报名 */
   onSignup: (session: ResolvedSession, seat: ResolvedSeat) => void
-  /** 报名者调整心法 */
-  onAdjustSkill: (session: ResolvedSession, seat: ResolvedSeat) => void
   /** 报名者取消报名 */
   onCancelSignup: (session: ResolvedSession, seat: ResolvedSeat) => void
 }
@@ -53,7 +51,6 @@ export function SessionCard({
   onRestore,
   onToggleLock,
   onSignup,
-  onAdjustSkill,
   onCancelSignup,
 }: SessionCardProps) {
   const teamSize = session.team_size
@@ -119,7 +116,6 @@ export function SessionCard({
             currentUserId={currentUserId}
             currentUsername={currentUsername}
             onSignup={(target) => onSignup(session, target)}
-            onAdjustSkill={(target) => onAdjustSkill(session, target)}
             onCancelSignup={(target) => onCancelSignup(session, target)}
           />
         ))}

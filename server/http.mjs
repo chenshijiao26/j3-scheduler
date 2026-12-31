@@ -4,9 +4,15 @@
 import { cookieSecure, config } from './config.mjs'
 
 export class HttpError extends Error {
-  constructor(status, message) {
+  /**
+   * @param {number} status HTTP 状态码
+   * @param {string} message 面向用户的中文错误提示
+   * @param {string} [code] 可选错误码（如 MUTEX_CONFLICT），供前端区分「管理员二次确认强制覆盖」等场景
+   */
+  constructor(status, message, code) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 

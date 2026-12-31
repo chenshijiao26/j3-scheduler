@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { POLL_INTERVAL_MS, apiGet } from '../lib/apiClient'
-import type { ArenaSession, GameIdentity, IdentitySkill, Skill } from '../types/models'
+import type { ArenaSession, Character, Jx3Account, Skill } from '../types/models'
 
 export type SyncStatus = 'loading' | 'synced' | 'error'
 
 interface BootstrapPayload {
   sessions: ArenaSession[]
-  identities: GameIdentity[]
-  identitySkills: IdentitySkill[]
+  accounts: Jx3Account[]
+  characters: Character[]
   skills: Skill[]
 }
 
 /**
- * 登录后需要的数据：场次 + 游戏身份 + 身份心法 + 心法图鉴。
+ * 登录后需要的数据：场次 + 剑网三账号 + 角色 + 心法图鉴。
  *
  * 同步方式（自建后端，一次请求拿全量数据，默认每 30 秒轮询）：
  *  - 未登录时 enabled=false，完全不请求业务数据；
@@ -21,8 +21,8 @@ interface BootstrapPayload {
  */
 export function useScheduleData(enabled: boolean) {
   const [sessions, setSessions] = useState<ArenaSession[]>([])
-  const [identities, setIdentities] = useState<GameIdentity[]>([])
-  const [identitySkills, setIdentitySkills] = useState<IdentitySkill[]>([])
+  const [accounts, setAccounts] = useState<Jx3Account[]>([])
+  const [characters, setCharacters] = useState<Character[]>([])
   const [skills, setSkills] = useState<Skill[]>([])
   const [status, setStatus] = useState<SyncStatus>('loading')
   const [errorMessage, setErrorMessage] = useState('')
@@ -36,8 +36,8 @@ export function useScheduleData(enabled: boolean) {
     try {
       const payload = await apiGet<BootstrapPayload>('/api/bootstrap')
       setSessions(payload.sessions)
-      setIdentities(payload.identities)
-      setIdentitySkills(payload.identitySkills)
+      setAccounts(payload.accounts)
+      setCharacters(payload.characters)
       setSkills(payload.skills)
       setStatus('synced')
       setErrorMessage('')
@@ -53,8 +53,8 @@ export function useScheduleData(enabled: boolean) {
   useEffect(() => {
     if (!enabled) {
       setSessions([])
-      setIdentities([])
-      setIdentitySkills([])
+      setAccounts([])
+      setCharacters([])
       setSkills([])
       setStatus('loading')
       setErrorMessage('')
@@ -86,8 +86,8 @@ export function useScheduleData(enabled: boolean) {
 
   return {
     sessions,
-    identities,
-    identitySkills,
+    accounts,
+    characters,
     skills,
     status,
     errorMessage,

@@ -5,13 +5,13 @@ import type { AuditLog } from '../../types/models'
 /** 每页条数（后端上限为 100） */
 const PAGE_SIZE = 20
 
-type AuditGroup = 'auth' | 'user' | 'identity' | 'session' | 'skill'
+type AuditGroup = 'auth' | 'user' | 'character' | 'session' | 'skill'
 
 const GROUP_OPTIONS: Array<{ key: '' | AuditGroup; label: string }> = [
   { key: '', label: '全部类型' },
   { key: 'auth', label: '登录与账号' },
   { key: 'user', label: '用户管理' },
-  { key: 'identity', label: '身份管理' },
+  { key: 'character', label: '账号与角色' },
   { key: 'session', label: '排班管理' },
   { key: 'skill', label: '心法维护' },
 ]
@@ -29,13 +29,27 @@ const ACTION_LABELS: Record<string, string> = {
   reset_password: '重置密码',
   force_logout: '强制下线',
   change_role: '角色变更',
-  create_identity: '创建身份',
-  update_identity: '编辑身份',
-  delete_identity: '删除身份',
-  archive_identity: '归档身份',
-  admin_update_identity: '管理员编辑身份',
-  admin_delete_identity: '管理员删除身份',
-  admin_archive_identity: '管理员归档身份',
+  create_account: '创建剑网三账号',
+  update_account: '重命名剑网三账号',
+  delete_account: '删除剑网三账号',
+  admin_update_account: '管理员重命名账号',
+  admin_delete_account: '管理员删除账号',
+  create_character: '创建角色',
+  update_character: '编辑角色',
+  delete_character: '删除角色',
+  archive_character: '归档角色',
+  unarchive_character: '取消归档角色',
+  admin_update_character: '管理员编辑角色',
+  admin_delete_character: '管理员删除角色',
+  admin_archive_character: '管理员归档角色',
+  admin_unarchive_character: '管理员取消归档角色',
+  create_identity: '创建身份（旧）',
+  update_identity: '编辑身份（旧）',
+  delete_identity: '删除身份（旧）',
+  archive_identity: '归档身份（旧）',
+  admin_update_identity: '管理员编辑身份（旧）',
+  admin_delete_identity: '管理员删除身份（旧）',
+  admin_archive_identity: '管理员归档身份（旧）',
   create_session: '新建场次',
   update_session: '编辑场次',
   delete_session: '删除场次',
@@ -49,6 +63,7 @@ const ACTION_LABELS: Record<string, string> = {
   admin_restore_session: '管理员恢复场次',
   admin_lock_session: '管理员锁定排班',
   admin_unlock_session: '管理员解锁排班',
+  admin_force_override: '管理员强制覆盖互斥',
   create_skill: '新增心法',
   update_skill: '编辑心法',
   delete_skill: '删除心法',
@@ -57,18 +72,20 @@ const ACTION_LABELS: Record<string, string> = {
 const TARGET_LABELS: Record<string, string> = {
   user: '用户',
   session: '场次',
-  identity: '身份',
+  identity: '身份（旧）',
+  account: '剑网三账号',
+  character: '角色',
   skill: '心法',
 }
 
 /** 根据动作代码推断所属分类，用于给徽标上色（未知动作归到 other） */
-function groupOfAction(action: string): 'auth' | 'user' | 'identity' | 'session' | 'skill' | 'other' {
+function groupOfAction(action: string): 'auth' | 'user' | 'character' | 'session' | 'skill' | 'other' {
   if (['register', 'login', 'login_failed', 'logout', 'change_password'].includes(action)) return 'auth'
   if (['enable_user', 'disable_user', 'delete_user', 'reset_password', 'force_logout', 'change_role'].includes(action)) {
     return 'user'
   }
-  if (action.includes('identity')) return 'identity'
-  if (action.includes('session')) return 'session'
+  if (action.includes('identity') || action.includes('account') || action.includes('character')) return 'character'
+  if (action.includes('session') || action === 'admin_force_override') return 'session'
   if (action.includes('skill')) return 'skill'
   return 'other'
 }

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuditLogPanel } from '../components/admin/AuditLogPanel'
 import { ConfirmDialog } from '../components/common/ConfirmDialog'
-import { buildSkillMap, getIdentitySkills, groupSkillIdsByIdentity } from '../lib/rosterUtils'
+import { buildSkillMap } from '../lib/characterUtils'
 import type { ResolvedSession } from '../lib/scheduleUtils'
 import { getTeamModeName } from '../lib/teamModes'
 import { getSkillSect, roleTagClass } from '../lib/skillCatalog'
+import { formatServerName, validateServerName } from '../lib/serverName'
 import {
   deleteAdminUser,
   forceLogoutUser,
@@ -13,22 +14,24 @@ import {
   setUserActive,
   setUserRole,
 } from '../services/adminService'
-import type { AdminUser, AuthUser, GameIdentity, IdentitySkill, Skill } from '../types/models'
+import type { AdminUser, AuthUser, Character, Jx3Account, Skill } from '../types/models'
 
 interface AdminPageProps {
   currentUser: AuthUser
-  /** 全站游戏身份与心法数据（来自 App 的全局数据，已实时同步） */
-  identities: GameIdentity[]
-  identitySkills: IdentitySkill[]
+  /** 全站剑网三账号 / 角色 / 心法数据（来自 App 的全局数据，已实时同步） */
+  accounts: Jx3Account[]
+  characters: Character[]
   skills: Skill[]
   sessions: ResolvedSession[]
   onNotify: (message: string) => void
-  /** 打开编辑身份弹窗（由 App 统一管理弹窗与保存流程） */
-  onEditIdentity: (identity: GameIdentity) => void
-  /** 删除身份（由 App 弹出二次确认；被历史场次引用时后端会拒绝并提示归档） */
-  onDeleteIdentity: (identity: GameIdentity) => void
-  /** 归档 / 取消归档身份 */
-  onToggleArchive: (identity: GameIdentity) => void
+  /** 打开编辑角色弹窗（由 App 统一管理弹窗与保存流程） */
+  onEditCharacter: (character: Character) => void
+  /** 删除角色（由 App 弹出二次确认；被历史场次引用时后端会拒绝并提示归档） */
+  onDeleteCharacter: (character: Character) => void
+  /** 归档 / 取消归档角色 */
+  onToggleArchiveCharacter: (character: Character) => void
+  /** 管理员重命名 / 修改剑网三账号备注 */
+  onEditAccount: (account: Jx3Account) => void
   /* V2 阶段 3：管理员排班管理（回调内部已完成权限校验、二次确认与写后刷新） */
   onEditSession: (session: ResolvedSession) => void
   onDeleteSession: (session: ResolvedSession) => void
@@ -41,7 +44,7 @@ interface AdminPageProps {
   onDeleteSkill: (skill: Skill) => void
 }
 
-type AdminSection = 'users' | 'identities' | 'sessions' | 'skills' | 'audit'
+type AdminSection = 'users' | 'characters' | 'sessions' | 'skills' | 'audit'
 
 type PendingAction =
   | { type: 'delete'; user: AdminUser }
@@ -51,7 +54,7 @@ type PendingAction =
 
 const SECTIONS: Array<{ key: AdminSection; label: string }> = [
   { key: 'users', label: '用户管理' },
-  { key: 'identities', label: '身份管理' },
+  { key: 'characters', label: '账号与角色' },
   { key: 'sessions', label: '排班管理' },
   { key: 'skills', label: '心法图鉴维护' },
   { key: 'audit', label: '审计日志' },
@@ -71,19 +74,20 @@ function formatTime(value: string | null) {
 }
 
 /**
- * 管理后台（V2 阶段 4：用户管理 / 身份管理 / 排班管理 / 心法图鉴维护 / 审计日志）。
+ * 管理后台（V2.1 阶段 2：用户管理 / 账号与角色 / 排班管理 / 心法图鉴维护 / 审计日志）。
  * 页面入口仅管理员可见，且后端每个 /api/admin/* 与管理员可用的业务接口都会再次校验角色。
  */
 export function AdminPage({
   currentUser,
-  identities,
-  identitySkills,
+  accounts,
+  characters,
   skills,
   sessions,
   onNotify,
-  onEditIdentity,
-  onDeleteIdentity,
-  onToggleArchive,
+  onEditCharacter,
+  onDeleteCharacter,
+  onToggleArchiveCharacter,
+  onEditAccount,
   onEditSession,
   onDeleteSession,
   onCancelSession,
@@ -108,8 +112,8 @@ export function AdminPage({
   // 心法统计：拥有该心法的身份数 + 该心法在席位上的出场次数（含已取消场次的席位占用）
   const skillStats = useMemo(() => {
     const ownerCounts = new Map<number, number>()
-    for (const row of identitySkills) {
-      ownerCounts.set(row.skill_id, (ownerCounts.get(row.skill_id) ?? 0) + 1)
+    for (const character of characters) {
+      ownerCounts.set(character.skill_id, (ownerCounts.get(character.skill_id) ?? 0) + 1)
     }
     const seatCounts = new Map<number, number>()
     for (const session of sessions) {
@@ -119,7 +123,7 @@ export function AdminPage({
       }
     }
     return { ownerCounts, seatCounts }
-  }, [identitySkills, sessions])
+  }, [characters, sessions])
 
   // 排班管理：全站场次（含已取消），支持按创建人 / 日期 / 模式搜索
   const sessionRows = useMemo(() => {
@@ -135,35 +139,41 @@ export function AdminPage({
     })
   }, [sessions, sessionSearch])
 
-  // 身份管理派生数据：身份拥有的心法 + 被场次引用次数（席位占用 + 作为创建身份）
+  // 账号与角色派生数据：角色心法、所属剑网三账号、被场次引用次数（席位占用 + 作为创建角色）
   const skillMap = useMemo(() => buildSkillMap(skills), [skills])
-  const skillIdsByIdentity = useMemo(() => groupSkillIdsByIdentity(identitySkills), [identitySkills])
-  const identityRows = useMemo(() => {
+  const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts])
+  const characterRows = useMemo(() => {
     const usageCount = new Map<number, number>()
     for (const session of sessions) {
-      if (session.creator_identity_id != null) {
-        usageCount.set(session.creator_identity_id, (usageCount.get(session.creator_identity_id) ?? 0) + 1)
+      if (session.creator_character_id != null) {
+        usageCount.set(session.creator_character_id, (usageCount.get(session.creator_character_id) ?? 0) + 1)
       }
       for (const seat of session.seats) {
-        if (seat.identity) usageCount.set(seat.identity.id, (usageCount.get(seat.identity.id) ?? 0) + 1)
+        if (seat.character) usageCount.set(seat.character.id, (usageCount.get(seat.character.id) ?? 0) + 1)
       }
     }
     const keyword = identitySearch.trim().toLowerCase()
-    return identities
-      .filter((identity) => {
+    return characters
+      .filter((character) => {
         if (!keyword) return true
+        const skill = skillMap.get(character.skill_id)
+        const account = accountById.get(character.jx3_account_id)
         return (
-          identity.nickname.toLowerCase().includes(keyword) ||
-          identity.owner_username.toLowerCase().includes(keyword) ||
-          (identity.server_name ?? '').toLowerCase().includes(keyword)
+          character.nickname.toLowerCase().includes(keyword) ||
+          character.owner_username.toLowerCase().includes(keyword) ||
+          (character.server_name ?? '').toLowerCase().includes(keyword) ||
+          (account?.name ?? '').toLowerCase().includes(keyword) ||
+          (skill?.name ?? '').toLowerCase().includes(keyword)
         )
       })
-      .map((identity) => ({
-        identity,
-        skills: getIdentitySkills(identity.id, skillIdsByIdentity, skillMap),
-        usageCount: usageCount.get(identity.id) ?? 0,
+      .map((character) => ({
+        character,
+        skill: skillMap.get(character.skill_id) ?? null,
+        account: accountById.get(character.jx3_account_id) ?? null,
+        usageCount: usageCount.get(character.id) ?? 0,
+        serverInvalid: validateServerName(character.server_name || '') !== null,
       }))
-  }, [identities, identitySearch, skillIdsByIdentity, skillMap, sessions])
+  }, [characters, identitySearch, skillMap, accountById, sessions])
 
   const loadUsers = useCallback(async (keyword: string) => {
     setLoading(true)
@@ -360,7 +370,7 @@ export function AdminPage({
           )}
 
           <p className="admin-panel__hint">
-            管理员可查看全站场次并强制编辑 / 调整 / 取消 / 恢复 / 锁定 / 删除任意场次；对非自己创建的场次操作时，场次会自动标注「管理员调整」并记入审计日志，原创建身份保持不变。
+            管理员可查看全站场次并强制编辑 / 调整 / 取消 / 恢复 / 锁定 / 删除任意场次；对非自己创建的场次操作时，场次会自动标注「管理员调整」并记入审计日志，原创建角色保持不变；管理员强制覆盖同账号互斥限制时会二次确认并写入审计日志。
           </p>
         </div>
       )}
@@ -385,7 +395,7 @@ export function AdminPage({
                     <th>门派 / 流派</th>
                     <th>定位</th>
                     <th>说明</th>
-                    <th>拥有身份</th>
+                    <th>拥有角色</th>
                     <th>约战出场</th>
                     <th>操作</th>
                   </tr>
@@ -432,35 +442,38 @@ export function AdminPage({
           )}
 
           <p className="admin-panel__hint">
-            管理员可新增 / 编辑 / 删除心法；被身份绑定或被历史场次席位引用的心法受引用保护，不能直接删除，避免排班数据损坏。
+            管理员可新增 / 编辑 / 删除心法；被角色绑定或被历史场次席位引用的心法受引用保护，不能直接删除，避免排班数据损坏。
           </p>
         </div>
       )}
 
-      {section === 'identities' && (
+      {section === 'characters' && (
         <div className="admin-panel">
           <div className="admin-panel__toolbar">
             <input
               type="search"
               className="admin-search"
-              placeholder="搜索身份昵称 / 所属账号 / 区服…"
-              aria-label="搜索身份"
+              placeholder="搜索角色昵称 / 用户 / 剑网三账号 / 区服 / 心法…"
+              aria-label="搜索角色"
               value={identitySearch}
               onChange={(event) => setIdentitySearch(event.target.value)}
             />
-            <span className="admin-panel__count">共 {identityRows.length} 个身份</span>
+            <span className="admin-panel__count">
+              共 {accounts.length} 个剑网三账号 · {characterRows.length} 个角色
+            </span>
           </div>
 
-          {identityRows.length === 0 ? (
-            <div className="admin-loading">没有匹配的游戏身份</div>
+          {characterRows.length === 0 ? (
+            <div className="admin-loading">没有匹配的角色</div>
           ) : (
             <div className="admin-table-wrap">
               <table className="admin-table">
                 <thead>
                   <tr>
-                    <th>身份昵称</th>
-                    <th>所属账号</th>
-                    <th>绑定角色 / 账号</th>
+                    <th>角色昵称</th>
+                    <th>所属用户</th>
+                    <th>剑网三账号</th>
+                    <th>区服</th>
                     <th>心法</th>
                     <th>场次引用</th>
                     <th>状态</th>
@@ -468,50 +481,73 @@ export function AdminPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {identityRows.map(({ identity, skills: identitySkillList, usageCount }) => (
-                    <tr key={identity.id}>
+                  {characterRows.map(({ character, skill, account, usageCount, serverInvalid }) => (
+                    <tr key={character.id}>
                       <td>
-                        <strong>{identity.nickname}</strong>
+                        <strong>{character.nickname}</strong>
                       </td>
-                      <td>{identity.owner_username}</td>
+                      <td>{character.owner_username}</td>
                       <td>
-                        {identity.server_name || '—'}
-                        {identity.game_account ? ` · 账号 ${identity.game_account}` : ''}
-                      </td>
-                      <td>
-                        <span className="admin-skills">
-                          {identitySkillList.length > 0
-                            ? identitySkillList.map((skill) => (
-                                <span className="skill-tag" key={skill.id}>
-                                  <i style={{ background: skill.color }} aria-hidden="true" />
-                                  {skill.name}
-                                </span>
-                              ))
-                            : '未绑定心法'}
+                        <span className="admin-account-cell">
+                          {account?.name ?? character.account_name}
+                          {account && (
+                            <button
+                              type="button"
+                              className="btn btn--ghost btn--sm"
+                              onClick={() => onEditAccount(account)}
+                            >
+                              改名
+                            </button>
+                          )}
                         </span>
+                      </td>
+                      <td>
+                        {formatServerName(character.server_name)}
+                        {serverInvalid && <span className="admin-tag admin-tag--warn">待规范</span>}
+                      </td>
+                      <td>
+                        {skill ? (
+                          <span className="admin-skills">
+                            <span className="skill-tag">
+                              <i style={{ background: skill.color }} aria-hidden="true" />
+                              {skill.name}
+                              {skill.role_tag && (
+                                <span className={`role-tag role-tag--sm ${roleTagClass(skill.role_tag)}`}>
+                                  {skill.role_tag}
+                                </span>
+                              )}
+                            </span>
+                          </span>
+                        ) : (
+                          '未设置心法'
+                        )}
                       </td>
                       <td>{usageCount}</td>
                       <td>
-                        <span className={`status-pill ${identity.is_archived ? 'status-pill--off' : 'status-pill--ok'}`}>
-                          {identity.is_archived ? '已归档' : '正常'}
+                        <span className={`status-pill ${character.is_archived ? 'status-pill--off' : 'status-pill--ok'}`}>
+                          {character.is_archived ? '已归档' : '正常'}
                         </span>
                       </td>
                       <td>
                         <div className="admin-actions">
-                          <button type="button" className="btn btn--soft btn--sm" onClick={() => onEditIdentity(identity)}>
+                          <button
+                            type="button"
+                            className="btn btn--soft btn--sm"
+                            onClick={() => onEditCharacter(character)}
+                          >
                             编辑
                           </button>
                           <button
                             type="button"
                             className="btn btn--ghost btn--sm"
-                            onClick={() => onToggleArchive(identity)}
+                            onClick={() => onToggleArchiveCharacter(character)}
                           >
-                            {identity.is_archived ? '取消归档' : '归档'}
+                            {character.is_archived ? '取消归档' : '归档'}
                           </button>
                           <button
                             type="button"
                             className="btn btn--ghost btn--sm btn--danger-text"
-                            onClick={() => onDeleteIdentity(identity)}
+                            onClick={() => onDeleteCharacter(character)}
                           >
                             删除
                           </button>
@@ -525,7 +561,7 @@ export function AdminPage({
           )}
 
           <p className="admin-panel__hint">
-            管理员可查看 / 编辑 / 归档 / 删除任意用户的游戏身份与心法绑定；身份被历史场次引用时不能直接删除，请改用「归档」保留排班记录，避免数据损坏。
+            层级：用户 → 剑网三账号 → 角色（角色昵称 · 区服 · 心法）；管理员可查看并编辑任意用户的账号名称、角色昵称 / 区服 / 心法，归档或删除角色。角色被历史场次引用时不能直接删除，请改用「归档」保留排班记录。
           </p>
         </div>
       )}

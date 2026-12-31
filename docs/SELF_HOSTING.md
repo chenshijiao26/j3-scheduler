@@ -52,7 +52,7 @@ git clone https://github.com/chenshijiao26/j3-scheduler.git
 cd j3-scheduler
 npm ci
 cp .env.example .env        # 按需修改端口、管理员密码等
-npm run migrate             # 建表 + 创建默认管理员 + 空库导入 V1 数据 + 身份映射（幂等）
+npm run migrate             # 建表 + 创建默认管理员 + 空库导入 V1 数据 + 身份 / 账号角色映射（幂等）
 npm run build               # 生成 dist/ 前端产物
 node server.mjs             # 或 npm start（会再执行一次 build）
 ```
@@ -137,7 +137,7 @@ docker compose logs -f
 npm install pg
 export DATABASE_DRIVER=postgres
 export DATABASE_URL=postgres://j3:strongpass@127.0.0.1:5432/j3
-npm run migrate     # 按 001_initial.postgres.sql ~ 005_skill_catalog.postgres.sql 建表并初始化
+npm run migrate     # 按 001_initial.postgres.sql ~ 006_accounts_characters.postgres.sql 建表并初始化
 npm run build
 node server.mjs
 ```
@@ -163,12 +163,14 @@ node server.mjs
 | `003_team_modes` | `003_team_modes.{sqlite,postgres}.sql` | `sessions` 增加 `mode`、`team_size`、`admin_adjusted`、`admin_adjusted_by` 并回填历史场次；SQLite 重建 `session_seats` 把 `seat_index` 约束从 1~3 放宽到 1~25 |
 | `004_audit_indexes` | `004_audit_indexes.{sqlite,postgres}.sql` | 审计日志按 `action`、`actor_id`、`(target_type, target_id)` 的查询索引 |
 | `005_skill_catalog` | `005_skill_catalog.{sqlite,postgres}.sql` | `skills` 增加 `sect`（门派 / 流派）与 `role_tag`（定位：输出 / 奶 / T）及门派索引 |
+| `006_accounts_characters` | `006_accounts_characters.{sqlite,postgres}.sql` | 新增 `jx3_accounts`（剑网三账号）与 `characters`（角色：昵称 · 区服 · 单个心法，含 `legacy_identity_id` / `legacy_skill_id` 映射列与唯一索引）；`session_seats` 增加 `character_id`、`sessions` 增加 `creator_character_id`；旧 `identity_id` / `creator_identity_id` 列保留只读 |
 
-迁移后还会执行三个幂等的数据整理步骤：
+迁移后还会执行四个幂等的数据整理步骤：
 
 1. `mapLegacyRosterToIdentities()`：把 V1 名册 `teammates` 映射为 `game_identities`（有同名账号归属该账号，否则由超级管理员代管），复制擅长心法到 `identity_skills`，回填历史场次与席位的身份引用；
 2. `ensureSessionSeats()`：按 `sessions.team_size` 为每场补齐缺失的空席位行；
 3. `syncSkillCatalog()`：按 `server/skillCatalog.mjs` 标准目录补全 19 门派 + 无相楼流派共 32 个心法——缺失的插入、历史门派别名规范化（凌雪阁 → 凌雪、北天药宗 → 药宗、万灵山庄 → 万灵）、旧名「山海源流」原地改名为「山海心诀」（保留 `id` 与全部历史引用）；只修复缺失或历史遗留字段，重复执行结果不变（输出 `新增=0 更新=0 改名=0`），不覆盖管理员编辑过的内容。
+4. `migrateIdentitiesToCharacters()`：把旧 `game_identities + identity_skills` 映射为「默认剑网三账号 + 角色」——每个旧身份生成 1 个账号（`默认账号·<原身份名>`），每绑定 / 历史上阵 1 个心法生成 1 个角色（第 1 个沿用原身份名，其余 `<原身份名>·<心法名>`）；历史席位按「旧身份 + 旧心法」精确回填 `character_id`，场次 `creator_character_id` 优先取本场同身份角色；重复执行输出 `账号角色迁移(账号=0 角色=0 席位=0 创建角色=0)`，不覆盖已有排班。
 
 ### 升级现有 V2 数据库
 
@@ -194,7 +196,7 @@ sudo systemctl restart j3-scheduler     # 或 docker compose up -d --build
 
 1. **导出数据**：V1 的 5 张业务表导出文件已保存在 `server/db/seed-data.json`（`skills`、`teammates`、`teammate_skills`、`sessions`、`session_seats`；日期统一为 `YYYY-MM-DD`）。如果你是自行从云端导出，请保持同样的字段命名与主键，然后覆盖该文件。
 2. **空库首次初始化**：在目标环境准备空数据库并执行 `npm run migrate` 或直接启动服务；检测到 `skills` / `teammates` 为空时会按原主键导入，保留席位与场次引用关系（PostgreSQL 下自动同步自增序列）。
-3. **名册自动映射**：随后 `mapLegacyRosterToIdentities()` 会把 V1 队友映射为游戏身份并回填历史场次 / 席位；历史席位使用过但未标注的心法会自动补入该身份的心法。重复启动不会重复创建。
+3. **名册自动映射**：随后 `mapLegacyRosterToIdentities()` 会把 V1 队友映射为游戏身份并回填历史场次 / 席位；历史席位使用过但未标注的心法会自动补入该身份的心法；接着 `migrateIdentitiesToCharacters()` 再把这些身份映射为「默认剑网三账号 + 角色」并回填 `character_id` / `creator_character_id`，旧排班完整保留、页面可正常显示。重复启动不会重复创建。旧身份名成为角色昵称，原区服若为空 / 不规范，用户需在「我的账号/角色」补全为具体区服名（例如 梦江南、唯我独尊、飞龙在天）。
 4. **若目标库已有数据**：`seed-data.json` 导入会被跳过，不会覆盖现有数据；如需合并 V1 数据请手工导入对应表。
 5. **不再需要的环境变量**：V1 的 WorkBuddy 云配置（`publishableKey`、`oauthRelayBaseUrl` 等）全部作废，V2 仅使用本文档第 2 节列出的变量。
 

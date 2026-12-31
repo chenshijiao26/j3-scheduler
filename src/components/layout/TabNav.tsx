@@ -7,13 +7,13 @@ interface TabNavProps {
   onChange: (tab: TabKey) => void
 }
 
-/** 导航标签页：我的身份所有人可见；管理后台仅管理员 / 超级管理员可见 */
+/** 导航标签页：我的账号/角色所有人可见；管理后台仅管理员 / 超级管理员可见 */
 export function TabNav({ activeTab, role, onChange }: TabNavProps) {
   const isAdmin = role === 'admin' || role === 'super_admin'
   const tabs: Array<{ key: TabKey; label: string }> = [
     { key: 'schedule', label: '群友接打日程' },
-    { key: 'roster', label: '身份名册' },
-    { key: 'identities', label: '我的身份' },
+    { key: 'roster', label: '角色名册' },
+    { key: 'characters', label: '我的账号/角色' },
     { key: 'skills', label: '心法图鉴' },
     ...(isAdmin ? [{ key: 'admin' as TabKey, label: '管理后台' }] : []),
   ]

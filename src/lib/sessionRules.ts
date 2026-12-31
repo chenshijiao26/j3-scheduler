@@ -3,12 +3,12 @@ import type { ResolvedSeat, ResolvedSession } from './scheduleUtils'
 import type { UserRole } from '../types/models'
 
 /**
- * 协作规则（业务层权限 + 席位冲突校验）：
+ * 协作规则（业务层权限 + 同账号互斥校验，V2.1 阶段 2）：
  *  - 创建人按账号 id 判断（兼容历史数据按 creator_name 昵称判断）；
  *  - 创建人负责编辑 / 取消 / 删除 / 锁定自己的场次；管理员（admin / super_admin）可强制调整任意场次；
- *  - 同一身份同一时间段不能出现在两场进行中的约战里；
- *  - 同一场约战内同一身份只能出现一次（即使选不同心法也不行）→ 对应剑三同账号不同心法不能同时组队；
- *  - 报名者本人（按账号 id，兼容历史昵称）才能调整 / 取消自己报名的席位。
+ *  - 同队互斥：同一场约战内同一个剑网三账号只能出现一次（账号下多个角色也不行）；
+ *  - 同时间段互斥：同一日期且时间段有交集（首尾相接不算）的其他进行中场次里，同一账号不能重复出现；
+ *  - 报名者本人（按账号 id，兼容历史昵称）才能取消自己报名的席位。
  */
 
 /** 当前登录账号是否是这场约战的创建人 */
@@ -40,14 +40,13 @@ export function canManageSession(
 }
 
 /**
- * 查找某个游戏身份在指定日期时间段内的冲突场次：
- * 同一日期、时间区间有重叠（start < 对方结束 && end > 对方开始）且状态为进行中的场次里，
- * 只要该身份已占据任意一个席位，就视为冲突。
- * excludeSessionId 用于编辑场次时排除自己。
+ * 同时间段互斥：查找某个剑网三账号在指定日期时间段内的冲突场次。
+ * 同一日期、时间区间有重叠（start < 对方结束 && end > 对方开始，首尾相接不算）且状态为进行中的场次里，
+ * 只要该账号下任意角色占据席位，就视为冲突。excludeSessionId 用于编辑场次时排除自己。
  */
-export function findIdentityConflict(
+export function findAccountConflict(
   sessions: ResolvedSession[],
-  identityId: number,
+  accountId: number,
   playDate: string,
   startTime: string,
   endTime: string,
@@ -57,31 +56,35 @@ export function findIdentityConflict(
     if (session.status !== 'active') continue
     if (excludeSessionId != null && session.id === excludeSessionId) continue
     if (session.play_date !== playDate) continue
-    // 时间段重叠：HH:MM 字符串可直接比较大小
     if (!(startTime < session.end_time && endTime > session.start_time)) continue
-    if (session.seats.some((seat) => seat.identity?.id === identityId)) return session
+    if (session.seats.some((seat) => seat.character?.jx3_account_id === accountId)) return session
   }
   return null
 }
 
-/** 冲突提示文案：身份「青衫酌酒」在 12月31日 19:00-21:00 已有约战安排，同一时间不能重复上阵 */
-export function describeIdentityConflict(identityName: string, conflict: ResolvedSession): string {
+/** 冲突提示文案：该剑网三账号在 12月31日 19:00-21:00 已有其他约战安排，同一时间段同一账号只能参与一个场次 */
+export function describeAccountConflict(conflict: ResolvedSession): string {
   const date = parseDateKey(conflict.play_date)
-  return `身份「${identityName}」在 ${formatMonthDay(date)} ${conflict.start_time}-${conflict.end_time} 已有约战安排，同一身份同一时间不能重复上阵`
+  return `该剑网三账号在 ${formatMonthDay(date)} ${conflict.start_time}-${conflict.end_time} 已有其他约战安排，同一时间段同一账号只能参与一个场次`
 }
 
-/** 某个身份是否已经在这场约战的某个席位上（同身份不可重复同队） */
-export function isIdentitySeatedInSession(session: ResolvedSession, identityId: number): boolean {
-  return session.seats.some((seat) => seat.identity?.id === identityId)
+/** 某个剑网三账号是否已经在这场约战的某个席位上（同队互斥） */
+export function isAccountSeatedInSession(session: ResolvedSession, accountId: number): boolean {
+  return session.seats.some((seat) => seat.character?.jx3_account_id === accountId)
 }
 
-/** 某个席位是否由当前登录账号报名（用于展示「我的报名」与调整 / 取消按钮） */
+/** 找出这场约战里占用了该账号的席位（用于提示被谁占位，不暴露账号名称） */
+export function findTeamAccountSeat(session: ResolvedSession, accountId: number): ResolvedSeat | null {
+  return session.seats.find((seat) => seat.character?.jx3_account_id === accountId) ?? null
+}
+
+/** 某个席位是否由当前登录账号报名（用于展示「我的报名」与取消按钮） */
 export function isSeatSignedUpByUser(seat: ResolvedSeat, userId: number | null, username: string | null): boolean {
   if (seat.signedUpByUserId != null) return userId != null && seat.signedUpByUserId === userId
   return Boolean(username && seat.signedUpBy && seat.signedUpBy === username)
 }
 
-/** 报名者本人可以调整 / 取消自己报名的席位（需要未锁定） */
+/** 报名者本人可以取消自己报名的席位（需要未锁定） */
 export function canSignerManageSeat(seat: ResolvedSeat, userId: number | null, username: string | null): boolean {
   return Boolean(isSeatSignedUpByUser(seat, userId, username) && !seat.isLocked)
 }
